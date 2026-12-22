@@ -67,18 +67,121 @@ body { overflow: hidden; }
    widths. (Trade-off: drag-to-resize column handles stop taking effect.) */
 .milkdown table:not(.mdc-html table) {
   table-layout: auto !important;
-  /* Fill the editor width; auto layout still sizes each column to its content
-     (a "#"/No. column stays narrow) and shares the slack across prose columns. */
-  width: 100% !important;
+  width: auto !important;
 }
 .milkdown table:not(.mdc-html table) col {
   width: auto !important;
 }
 .milkdown table:not(.mdc-html table) th,
 .milkdown table:not(.mdc-html table) td {
-  /* Let short cells stay narrow; only wrap genuinely long content. */
   white-space: normal;
+  /* Never split a word to squeeze a column; the table scrolls instead. */
+  overflow-wrap: break-word;
+}
+/* URLs and identifiers are the exception: too long to hold a column open. */
+.milkdown table:not(.mdc-html table) :is(a, code) {
   overflow-wrap: anywhere;
+}
+
+/* ===========================================================
+   Document typography
+   =========================================================== */
+
+/* The document is a centered column of readable width; the toolbar, sidebar
+   and other chrome keep the workbench's 13px. Sizes inside are in em, so they
+   all follow --mdc-doc-font-size. */
+.mdc-editor-scroll {
+  --mdc-doc-font-size: 15px;
+  --mdc-doc-measure: 40em;
+  --mdc-doc-wide: 64em;
+  container-type: inline-size;
+}
+.mdc-editor-root .milkdown .ProseMirror {
+  box-sizing: content-box;
+  max-width: var(--mdc-doc-measure);
+  margin: 0 auto;
+  padding-top: 1em;
+  padding-bottom: 4em;
+  font-size: var(--mdc-doc-font-size);
+  line-height: 1.65;
+}
+.mdc-frontmatter {
+  max-width: calc(var(--mdc-doc-measure) * 15 / 13);
+  margin-inline: auto;
+}
+.milkdown .ProseMirror :is(p, ul, ol, blockquote, pre),
+.milkdown .ProseMirror > :is(table, .tableWrapper) {
+  margin: 0 0 1em;
+}
+.milkdown .ProseMirror p {
+  font-size: inherit;
+  line-height: inherit;
+}
+.milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.6em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.milkdown .ProseMirror h1 { font-size: 1.9em; margin-top: 1.2em; }
+.milkdown .ProseMirror h2 { font-size: 1.45em; }
+.milkdown .ProseMirror h3 { font-size: 1.2em; }
+.milkdown .ProseMirror h4 { font-size: 1em; }
+.milkdown .ProseMirror :is(h5, h6) { font-size: 0.9em; }
+.milkdown .ProseMirror > :first-child { margin-top: 0; }
+
+.milkdown .ProseMirror :is(ul, ol) { padding-left: 1.6em; }
+.milkdown .ProseMirror li { margin: 0 0 0.3em; }
+.milkdown .ProseMirror li > p { margin-bottom: 0.3em; }
+.milkdown .ProseMirror li > :is(ul, ol) { margin-bottom: 0; }
+
+.milkdown .ProseMirror blockquote {
+  padding-left: 1em;
+  border-left-width: 3px;
+  font-family: inherit;
+}
+.milkdown .ProseMirror blockquote > :last-child { margin-bottom: 0; }
+
+.milkdown .ProseMirror code { font-size: 0.87em; }
+.milkdown .ProseMirror pre {
+  padding: 0.9em 1em;
+  font-size: 0.87em;
+  line-height: 1.55;
+}
+.milkdown .ProseMirror pre code {
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.milkdown .ProseMirror :is(td, th) {
+  padding: 0.5em 0.8em !important;
+  font-size: 0.93em;
+  line-height: 1.5;
+}
+.milkdown .ProseMirror table {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  font-size: inherit;
+  box-shadow: none;
+}
+/* Reading has no .tableWrapper, so the table is its own scroll box. */
+.milkdown .ProseMirror > table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Tables and diagrams that need more room than the text take it, evenly on
+   both sides, up to the pane's width. Not with line numbers on: the gutter is
+   where they would grow. */
+.mdc-editor-root:not(.with-line-numbers) .ProseMirror > :is(table, .tableWrapper, .mdc-mermaid, .mdc-drawio, .mdc-plantuml) {
+  position: relative;
+  left: 50%;
+  box-sizing: border-box;
+  width: max-content !important;
+  min-width: 100%;
+  max-width: min(var(--mdc-doc-wide), 100cqi);
+  transform: translateX(-50%);
 }
 
 /* ===========================================================
@@ -839,11 +942,13 @@ button.mdc-banner--jump:hover {
 .mdc-line-number {
   position: absolute;
   left: 0;
-  width: 2.75rem;
+  width: 2.25rem;
   text-align: right;
   font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 0.85em;
-  line-height: inherit;
+  font-size: 12px;
+  font-weight: normal;
+  /* The block's own line height, so the number sits level with its first line. */
+  line-height: 1lh;
   color: var(--vscode-editorLineNumber-foreground, #858585);
   opacity: 0.75;
   user-select: none;

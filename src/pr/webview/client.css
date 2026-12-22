@@ -70,7 +70,25 @@ button { font: inherit; cursor: pointer; }
    margin so it stays there whether diff-nav is showing or hidden. */
 #preview-toolbar #comments-toggle { margin-left: auto; }
 
-#preview { font-size: 14px; }
+/* Same type size and column as the live editor's document (host.css). */
+#preview {
+  max-width: 40em;
+  margin: 0 auto;
+  font-size: 15px;
+  line-height: 1.65;
+}
+#preview-pane { container-type: inline-size; }
+/* A diagram wider than the text column grows evenly on both sides, up to the
+   pane's width. Tables stay in the column, in line with their line numbers. */
+#preview > :is(pre.mermaid, figure.mc-plantuml) {
+  position: relative;
+  left: 50%;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(64em, 100cqi);
+  transform: translateX(-50%);
+}
 #preview h1, #preview h2, #preview h3 { line-height: 1.25; }
 #preview pre, #preview code { font-family: var(--vscode-editor-font-family, monospace); }
 #preview pre { background: var(--card-bg); padding: 12px; border-radius: 4px; overflow-x: auto; }

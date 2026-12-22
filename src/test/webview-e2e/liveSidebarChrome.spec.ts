@@ -8,7 +8,7 @@
 // this file is everything else the redesign touched.
 
 import { expect, test, type Page } from "@playwright/test";
-import { parse, replaceThread } from "../../inlineComments/format";
+import { parse, rejectSuggestion, replaceThread } from "../../inlineComments/format";
 import { awaitPosted, bootLiveEditor, clearPosted, posted, pushToWebview } from "./harness";
 import { liveInit, liveSidecar, reviewFixture } from "./fixtures";
 
@@ -117,7 +117,7 @@ test.describe("comments toggle", () => {
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(toggle).toHaveAttribute("aria-label", "Show comments");
     await expect(badge).toBeVisible();
-    await expect(badge).toHaveText("2");
+    await expect(badge).toHaveText("3");
 
     await toggle.click();
     await expect(page.locator(".mdc-layout")).not.toHaveClass(/mdc-layout--collapsed/);
@@ -139,21 +139,28 @@ test.describe("comments toggle", () => {
     await expect(page.locator(".mdc-layout")).toHaveClass(/mdc-layout--collapsed/);
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(toggle).toHaveAttribute("aria-label", "Show comments");
-    // The open count is never lost just because the sidebar (and its own counts) hid.
+    // Two open threads and a pending suggestion: none is lost because the sidebar hid.
     await expect(badge).toBeVisible();
-    await expect(badge).toHaveText("2");
+    await expect(badge).toHaveText("3");
 
     // Still reachable with the sidebar collapsed — the whole point of moving it here.
     await page.locator('input[name="edit-mode"][value="edit"]').click();
     expect(await awaitPosted(page, "set-read-only")).toEqual({ type: "set-read-only", readOnly: false });
   });
 
-  test("badge stays hidden collapsed with no open threads", async ({ page }) => {
+  test("the badge counts a pending suggestion with no open threads, and hides once nothing waits", async ({ page }) => {
     const fixture = reviewFixture();
     const allResolved = resolveThread(resolveThread(fixture.source, fixture.answeredThreadId), fixture.openThreadId);
     await bootLiveEditor(page, { ...liveInit(allResolved), readOnly: true }, { comments: "collapsed" });
+    const toggle = page.locator("#mdc-comments-toggle");
     await expect(page.locator(".mdc-layout")).toHaveClass(/mdc-layout--collapsed/);
-    await expect(page.locator("#mdc-comments-toggle .mc-badge")).toBeHidden();
+    await expect(toggle.locator(".mc-badge")).toHaveText("1");
+    await expect(toggle).toHaveAttribute("title", "Show comments (1 suggestion)");
+
+    const nothingLeft = rejectSuggestion(allResolved, fixture.suggestionId);
+    await pushToWebview(page, { type: "init", ...liveInit(nothingLeft), readOnly: true });
+    await expect(toggle.locator(".mc-badge")).toBeHidden();
+    await expect(toggle).toHaveAttribute("title", "Show comments");
   });
 });
 

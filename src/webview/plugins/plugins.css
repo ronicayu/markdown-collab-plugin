@@ -166,7 +166,16 @@
 .milkdown h1.mdc-diff-changed, .milkdown h2.mdc-diff-changed, .milkdown h3.mdc-diff-changed,
 .milkdown h4.mdc-diff-changed, .milkdown h5.mdc-diff-changed, .milkdown h6.mdc-diff-changed {
   padding: 4px 8px 4px 14px;
-  margin: 2px -8px 2px -14px;
+  margin-right: -8px;
+  margin-left: -14px;
+}
+/* A changed block is the positioning parent of its own line number, so the
+   number has to be pulled back out into the gutter. */
+.milkdown .mdc-diff-changed .mdc-line-number {
+  left: calc(-1 * var(--mdc-line-gutter));
+}
+.milkdown :is(p, h1, h2, h3, h4, h5, h6).mdc-diff-changed > .mdc-line-number {
+  left: calc(14px - var(--mdc-line-gutter));
 }
 .milkdown tr.mdc-diff-changed td:first-child,
 .milkdown tr.mdc-diff-changed th:first-child {
@@ -212,7 +221,7 @@
   margin-bottom: 2px;
   user-select: none;
 }
-.milkdown .mdc-diff-removed-text {
+.milkdown .mdc-diff-removed .mdc-diff-removed-text {
   margin: 0;
   padding: 0;
   background: transparent;
