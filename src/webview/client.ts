@@ -982,16 +982,22 @@ function syncCollapsedClass(): void {
   layoutEl.classList.toggle("mdc-layout--collapsed", collapsed);
   if (commentsToggleBtn) {
     const label = collapsed ? "Show comments" : "Hide comments";
-    commentsToggleBtn.title = label;
     commentsToggleBtn.setAttribute("aria-label", label);
     commentsToggleBtn.setAttribute("aria-pressed", String(!collapsed));
-    // The open count is never lost when the sidebar (and its own counts) are hidden.
+    // Everything still waiting on the reader, suggestions included: with the
+    // sidebar hidden, the badge is the only thing that counts them.
     const openCount = sidebarPush.threads.filter((t) => t.status === "open").length;
+    const suggestionCount = sidebarPush.suggestions.length;
+    const waiting = [
+      ...(openCount ? [`${openCount} open`] : []),
+      ...(suggestionCount ? [`${suggestionCount} suggestion${suggestionCount === 1 ? "" : "s"}`] : []),
+    ].join(", ");
+    commentsToggleBtn.title = collapsed && waiting ? `${label} (${waiting})` : label;
     const badge = commentsToggleBtn.querySelector<HTMLElement>(".mc-badge");
     if (badge) {
-      const show = collapsed && openCount > 0;
+      const show = collapsed && waiting !== "";
       badge.hidden = !show;
-      badge.textContent = show ? String(openCount) : "";
+      badge.textContent = show ? String(openCount + suggestionCount) : "";
     }
   }
 }
