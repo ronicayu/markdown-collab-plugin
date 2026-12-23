@@ -926,7 +926,14 @@ export function addSuggestion(
   },
 ): { source: string; suggestion: InlineSuggestion } {
   if (selEnd < selStart) throw new Error("selEnd must be >= selStart");
-  selStart = startPastHeadingPrefix(source, selStart, selEnd);
+  const contentStart = startPastHeadingPrefix(source, selStart, selEnd);
+  // The heading's `## ` stays outside the anchor, so a proposal that repeats
+  // it would double it on accept.
+  const prefix = source.slice(selStart, contentStart);
+  const proposed = suggestion.proposed.startsWith(prefix)
+    ? suggestion.proposed.slice(prefix.length)
+    : suggestion.proposed;
+  selStart = contentStart;
   const parsed = parse(source);
   // Unique across threads AND existing suggestion anchors.
   const anchorId = mintThreadId([
@@ -945,7 +952,7 @@ export function addSuggestion(
     via: suggestion.via,
     ts: suggestion.ts ?? new Date().toISOString(),
     original,
-    proposed: suggestion.proposed,
+    proposed,
     note: suggestion.note,
   };
   const withMarkers =
