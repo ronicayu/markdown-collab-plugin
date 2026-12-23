@@ -107,6 +107,29 @@ export function parseUnifiedHunkRanges(stdout: string): LineRange[] {
   return out;
 }
 
+/** Where a head-side line sits in the diff. For an added line, `oldLine` is the next base-side line. */
+export interface DiffLine {
+  oldLine: number;
+  newLine: number;
+  added: boolean;
+}
+
+/** Locate a head-side line in one file's `git diff --unified=0` output, counting as GitLab does. */
+export function locateHeadLine(diff: string, line: number): DiffLine {
+  const baseIsEmpty = /^new file mode |^index (?:0+|e69de29[0-9a-f]*)\.\./m.test(diff);
+  let shift = 0;
+  for (const m of diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
+    const [oldStart, oldCount, newStart, newCount] = [m[1], m[2] ?? "1", m[3], m[4] ?? "1"].map(Number);
+    // With a count of 0, git gives the line before the hunk instead of its first line.
+    const newFirst = newCount === 0 ? newStart + 1 : newStart;
+    if (line < newFirst) break;
+    const oldNext = oldCount === 0 ? oldStart + 1 : oldStart + oldCount;
+    if (line < newFirst + newCount) return { oldLine: baseIsEmpty ? 0 : oldNext, newLine: line, added: true };
+    shift = oldNext - (newFirst + newCount);
+  }
+  return { oldLine: line + shift, newLine: line, added: false };
+}
+
 export function lineInRanges(line: number, ranges: readonly LineRange[]): boolean {
   for (const r of ranges) {
     if (line >= r.start && line <= r.end) return true;

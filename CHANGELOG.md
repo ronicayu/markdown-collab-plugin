@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A comment on several lines of a GitLab merge request is posted on the whole
+  range, and shows as L3–9 in the panel. Before, only the last line was kept.
+
 ## 0.35.62 — 2026-12-23 (pre-release)
 
 ### Fixed
