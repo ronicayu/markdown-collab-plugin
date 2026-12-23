@@ -9,6 +9,9 @@ import { workflowOpener, type SkillDelivery } from "./skillDelivery";
 
 // `headless` (the extension runs Claude itself) is one more entry in the picker builder
 // (`transports/sendModePicker.ts`), not a second list to keep in sync.
+/** Where the send mode picked for a workspace is kept. */
+export const REMEMBERED_SEND_MODE_KEY = "markdownCollab.rememberedSendMode";
+
 export type SendMode = "headless" | "terminal" | "clipboard" | "ask";
 
 /**

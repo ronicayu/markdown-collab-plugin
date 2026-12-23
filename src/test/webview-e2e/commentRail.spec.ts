@@ -93,7 +93,7 @@ for (const readOnly of [true, false]) {
       const open = page.locator(".mdc-rail__card--open");
       const reply = open.locator("textarea");
       await reply.fill("I do");
-      await pushToWebview(page, liveSidecar(SOURCE));
+      await pushToWebview(page, { type: "sidecar-changed", ...liveSidecar(SOURCE) });
       await page.waitForTimeout(100);
       await expect(reply).toHaveValue("I do");
       await expect(reply).toBeFocused();
@@ -154,4 +154,47 @@ test.describe("narrow", () => {
     await expect(open.locator("textarea")).toHaveValue("");
     await expect(page.locator(".mdc-layout")).toHaveClass(/collapsed/);
   });
+});
+
+test.describe("threads on the same words", () => {
+  const SHARED = withComments([
+    ["every caller", "Who tracks them?"],
+    ["every caller", "Including tests?"],
+    ["until every caller has moved", "When is that?"],
+  ]);
+
+  for (const readOnly of [true, false]) {
+    test(`each has its card beside the text (${readOnly ? "Reading" : "Editing"})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1000, height: 800 });
+      await bootLiveEditor(page, { ...liveInit(SHARED), readOnly }, { comments: "collapsed" });
+      for (const body of ["Who tracks them?", "Including tests?", "When is that?"]) await expect(card(page, body)).toBeVisible();
+    });
+  }
+
+  test("in a narrow pane, clicking the words again opens the next one", async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 800 });
+    await bootLiveEditor(page, { ...liveInit(SHARED), readOnly: true }, { comments: "collapsed" });
+    const open = page.locator(".mdc-rail__card--open");
+    const seen = new Set<string>();
+    for (let i = 0; i < 3; i++) {
+      await page.locator(".mdc-anchor-highlight", { hasText: "every caller" }).first().click();
+      await expect(open).toBeVisible();
+      // A click this soon after the last would be a double-click.
+      await page.waitForTimeout(600);
+      seen.add((await open.locator(".mc-card").first().textContent())!);
+    }
+    expect(seen.size).toBe(3);
+  });
+});
+
+test("resolving the open thread closes its card", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await bootLiveEditor(page, { ...liveInit(SOURCE), readOnly: true }, { comments: "collapsed" });
+  await card(page, "Who tracks the callers?").click();
+  await expect(page.locator(".mdc-rail__card--open")).toBeVisible();
+  const id = await page.locator(".mdc-rail__card--open").getAttribute("data-rail-thread");
+  const resolved = SOURCE.replace(new RegExp(`("id":"${id}".*?"status":)"open"`), '$1"resolved"');
+  await pushToWebview(page, { type: "sidecar-changed", ...liveSidecar(resolved) });
+  await expect(page.locator(".mdc-rail__card--open")).toHaveCount(0);
+  await expect(card(page, "Who tracks the callers?")).toHaveCount(0);
 });

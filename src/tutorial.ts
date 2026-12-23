@@ -22,13 +22,16 @@ Delete the file when you're done — nothing else depends on it.
 
 ## Try this, in order
 
-1. **Read a thread.** The sidebar has two. One already has a reply.
+1. **Read a thread.** Click highlighted text below, or the comment beside it.
+   There are two; one already has a reply.
 2. **Reply to one.** Type in the box under the comment and hit Reply.
-3. **Accept a suggestion.** The cards at the top propose a change to this file.
-   Accept applies it; Reject keeps the current wording. Both are undoable with
-   Cmd+Z, like any edit you make yourself.
+3. **Accept a suggestion.** The struck-through and green words are changes your
+   agent proposes. Accept applies one; Reject keeps the current wording. Both are
+   undoable with Cmd+Z, like any edit you make yourself.
 4. **Resolve a thread** when you're satisfied with it.
-5. **Add your own.** Select any sentence in the rendered document and click **Comment**.
+5. **Add your own.** Select any sentence and click **Comment**.
+
+The speech bubble at the top right opens every comment in one list.
 
 ## How this works
 

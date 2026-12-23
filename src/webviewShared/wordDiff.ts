@@ -118,7 +118,8 @@ export interface TokenChange {
  * phrase, new phrase rather than alternating word by word.
  *
  * `null` when the lists are too long to compare or share too little for a
- * word-by-word view to read well (same limits as `isBulkRewrite`).
+ * word-by-word view to read well (same limits as `isBulkRewrite`). Words only
+ * added, or only taken away, always read well: nothing is both.
  */
 export function tokenChanges(a: string[], b: string[]): TokenChange[] | null {
   if (a.length > MAX_DIFF_TOKENS || b.length > MAX_DIFF_TOKENS) return null;
@@ -145,7 +146,9 @@ export function tokenChanges(a: string[], b: string[]): TokenChange[] | null {
     change.aTo = i;
     change.bTo = j;
   }
-  const longer = Math.max(countMeaningful(a), countMeaningful(b), 1);
+  const [was, now] = [countMeaningful(a), countMeaningful(b)];
+  if (kept > 0 && kept === Math.min(was, now)) return changes;
+  const longer = Math.max(was, now, 1);
   return (longer - kept) / longer > MAX_CHANGE_RATIO ? null : changes;
 }
 
@@ -183,9 +186,11 @@ export function isBulkRewrite(original: string, proposed: string): boolean {
   if (original.length > MAX_INLINE_LEN || proposed.length > MAX_INLINE_LEN) return true;
   if (exceedsTokenCap(original) || exceedsTokenCap(proposed)) return true;
   const ops = diffTokens(tokenize(original), tokenize(proposed));
-  const longer = Math.max(countMeaningful(tokenize(original)), countMeaningful(tokenize(proposed)), 1);
+  const [was, now] = [countMeaningful(tokenize(original)), countMeaningful(tokenize(proposed))];
   let equalCount = 0;
   for (const op of ops) if (op.kind === "equal") equalCount += countMeaningful(tokenize(op.text));
+  if (equalCount > 0 && equalCount === Math.min(was, now)) return false;
+  const longer = Math.max(was, now, 1);
   return (longer - equalCount) / longer > MAX_CHANGE_RATIO;
 }
 

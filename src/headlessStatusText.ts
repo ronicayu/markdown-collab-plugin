@@ -77,7 +77,12 @@ export function firstLine(text: string, max: number): string {
 }
 
 export function headlessDoneToast(fileLabel: string, text: string): string {
-  const head = firstLine(text, 160);
+  // A notification shows text as it is, so the report's Markdown comes off.
+  const plain = text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(?:#{1,6}|>|[-*+])\s+/gm, "")
+    .replace(/\*\*|__|`/g, "");
+  const head = firstLine(plain, 160);
   return head ? head : `Claude finished ${fileLabel}.`;
 }
 

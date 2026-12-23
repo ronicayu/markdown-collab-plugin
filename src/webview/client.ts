@@ -13,12 +13,11 @@ import { bulletListSchema, commonmark } from "@milkdown/preset-commonmark";
 import { extendListItemSchemaForTask, gfm, tableCellSchema, tableHeaderSchema } from "@milkdown/preset-gfm";
 import type { Ctx } from "@milkdown/ctx";
 import type { NodeSchema } from "@milkdown/transformer";
-import { listener, listenerCtx } from "@milkdown/plugin-listener";
 import { nord } from "@milkdown/theme-nord";
 import "@milkdown/theme-nord/style.css";
 import "./host.css";
 import "./plugins/plugins.css";
-import { NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from "prosemirror-state";
+import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from "prosemirror-state";
 import { CellSelection } from "@milkdown/prose/tables";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import type { Node as PmDocNode } from "prosemirror-model";
@@ -38,6 +37,7 @@ import {
   type PmNodeLike,
   type SourceIndex,
 } from "../collab/sourcePositions";
+import { mergeOutside } from "./mergeOutside";
 import { diffBlocks, markdownBlockNodes, type BlockEditsMessage } from "../collab/blockEdits";
 import { decodeNamedReference, installSourcePositions } from "./sourcePositionPlugin";
 import { slugifyHeading } from "../inlineComments/linkParse";
@@ -155,6 +155,8 @@ interface ExternalChangeMessage {
   changed?: ChangeSummary | null;
   /** The host's document epoch after this re-render; edit mode's next report carries it. */
   epoch?: number;
+  /** The last `edit-blocks` (`seq`) written or refused before this text was read. */
+  settled?: number;
   /** Set when the host re-rendered because it couldn't take an edit: says why, instead of the external-edit notice. */
   toast?: string;
   /** The person's own edit, written after the editor was rebuilt without it: nothing to announce. */
@@ -173,6 +175,7 @@ interface FrontmatterMessage {
 
 interface SidecarChangedMessage extends SidebarPush {
   type: "sidecar-changed";
+  settled?: number;
   comments: CommentSummary[];
   suggestions?: SuggestionSummary[];
   pendingThreadIds?: string[];
@@ -291,6 +294,12 @@ let editDebounce: ReturnType<typeof setTimeout> | null = null;
 // from an epoch it has left.
 let editBaseDoc: PmDocNode | null = null;
 let editEpoch = 0;
+// What the file is known to hold: the document last received, and the document
+// as it was at each edit posted since. An outside change says which of those
+// edits it already includes (`settled`); anything typed after is merged into it.
+let fileDoc: PmDocNode | null = null;
+let postedEdits: Array<{ seq: number; doc: PmDocNode }> = [];
+let editSeq = 0;
 /** The open add-comment composer, so a failed add can re-enable it. */
 let addComposer: ComposerHandle | null = null;
 /** Composers whose comment goes on to the agent once it's saved. */
@@ -381,10 +390,35 @@ function placeBesideText(): void {
     pane: editorScrollEl,
     column: new DOMRect(left, box.top, right - left, box.height),
     inMargin,
-    rectsOf: (id) => rectsIn(`[data-comment-id="${cssEscape(id)}"]`),
+    rectsOf: threadRects,
     composerRects: () => rectsIn(".mdc-anchor-pending"),
     suggestion: suggestionPopover.el.classList.contains("mdc-suggest-pop--margin") ? suggestionPopover.el : null,
   });
+}
+
+/**
+ * Where a thread's text is on screen, by its place in the document. Threads on
+ * the same words share one highlighted element, which names only one of them.
+ */
+function threadRects(threadId: string): DOMRect[] {
+  const rects: DOMRect[] = [];
+  editor?.action((ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const range = document.createRange();
+    for (const { from, to } of threadRanges(view.state, threadId)) {
+      const start = view.domAtPos(from, 1);
+      const end = view.domAtPos(to, -1);
+      range.setStart(start.node, start.offset);
+      range.setEnd(end.node, end.offset);
+      rects.push(...Array.from(range.getClientRects()));
+    }
+  });
+  return rects;
+}
+
+function threadRanges(state: EditorState, threadId: string): Array<{ from: number; to: number }> {
+  const set = HIGHLIGHT_PLUGIN_KEY.getState(state) as DecorationSet | undefined;
+  return set?.find(undefined, undefined, (spec) => (spec as { id?: string }).id === threadId) ?? [];
 }
 
 function rectsIn(selector: string): DOMRect[] {
@@ -760,34 +794,53 @@ async function createEditor(text: string): Promise<Editor> {
           makeDiffStripesPlugin(() => currentDiff, () => sourceMarkdown),
           // Editing only: Reading's view is never editable, so there's no
           // local undo and no caret for the workbench to hand back.
-          ...(readOnly ? [] : [makeUndoRedoKeyPlugin(), makeEditorFocusPlugin(), makeSlashMenuPlugin(ctx), makeTableMenuPlugin(ctx)]),
+          ...(readOnly ? [] : [makeTypingPlugin(), makeUndoRedoKeyPlugin(), makeEditorFocusPlugin(), makeSlashMenuPlugin(ctx), makeTableMenuPlugin(ctx)]),
         ]),
       );
-      ctx.get(listenerCtx).markdownUpdated((_ctx, markdown, prevMarkdown) => {
-        // The outline is derived from the markdown, so it follows every edit —
-        // including Claude's, which arrive as external changes.
-        if (markdown !== prevMarkdown) queueMicrotask(refreshOutline);
-        // Read-only: the document only ever changes by re-parsing the host's
-        // text, so there is never an edit to report.
-        if (readOnly) return;
-        cachedMarkdown = markdown;
-        // Which blocks changed is read off the base when the debounce fires; an
-        // external change resets the base, so it never reports itself.
-        scheduleBlockEdits();
-        // Don't rebuild highlights here: the plugin's apply() already maps the
-        // existing decorations through this edit (so a highlight tracks text
-        // changed inside it). Rebuilding from the not-yet-re-anchored
-        // sidebarState.comments would drop a just-edited highlight (its stored
-        // quote no longer matches). The authoritative rebuild arrives when the
-        // host re-anchors and pushes fresh comments (sidecar-changed).
-      });
     })
     .config(nord)
     .use(inlineBreakPlugin)
     .use(commonmark)
     .use(gfm)
-    .use(listener)
     .create();
+}
+
+/**
+ * Reports typing. Every change that isn't the host's own schedules an edit,
+ * so one that brings back a text the editor held before (type, undo, type the
+ * same again) is reported like any other.
+ *
+ * Highlights aren't rebuilt here: the highlight plugin maps its decorations
+ * through the edit, so one tracks text changed inside it. Rebuilding from
+ * `sidebarState.comments` before the host has re-anchored them would drop a
+ * highlight whose quote was just edited.
+ */
+function makeTypingPlugin(): Plugin {
+  return new Plugin({
+    state: {
+      init: () => null,
+      apply: (tr) => {
+        if (tr.docChanged && !tr.getMeta("external")) {
+          scheduleBlockEdits();
+          scheduleMarkdownRefresh();
+        }
+        return null;
+      },
+    },
+  });
+}
+
+let markdownRefresh: ReturnType<typeof setTimeout> | null = null;
+/** Bring `cachedMarkdown`, and the outline read from it, up to what the editor shows. */
+function scheduleMarkdownRefresh(): void {
+  if (markdownRefresh) clearTimeout(markdownRefresh);
+  markdownRefresh = setTimeout(() => {
+    markdownRefresh = null;
+    editor?.action((ctx) => {
+      cachedMarkdown = ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc);
+    });
+    refreshOutline();
+  }, 200);
 }
 
 const UNDO_REDO_KEY = new PluginKey("mdc-undo-redo");
@@ -922,6 +975,22 @@ function installPlainCells(ctx: Ctx): void {
   }
 }
 
+/** Remembers the block at the top of the pane; the returned function puts it back there in the rebuilt editor. */
+function holdPlace(): () => void {
+  const pane = editorScrollEl;
+  const blocks = (): Element[] => [
+    ...(editorContainer?.querySelectorAll(".ProseMirror > :not(.ProseMirror-widget)") ?? []),
+  ];
+  if (!pane || pane.scrollTop === 0) return () => {};
+  const paneTop = pane.getBoundingClientRect().top;
+  const index = blocks().findIndex((b) => b.getBoundingClientRect().bottom > paneTop);
+  const was = blocks()[index]?.getBoundingClientRect().top;
+  return () => {
+    const block = blocks()[index];
+    if (block && was !== undefined) pane.scrollTop += block.getBoundingClientRect().top - was;
+  };
+}
+
 /**
  * A second `init`: the host switched this panel's mode (`set-read-only`) and
  * re-sent the file. Only the editor is rebuilt — read-only with the
@@ -932,18 +1001,13 @@ async function reinitEditor(msg: InitMessage): Promise<void> {
   // Keystrokes still in the debounce go to the host before the editor that
   // holds them is destroyed; it writes them and sends them back.
   flushBlockEdits();
+  const keepPlace = holdPlace();
   const previous = editor;
   editor = null;
+  refreshSelectionBar();
   editBaseDoc = null;
-  // Milkdown's listener debounces `markdownUpdated` by 200 ms and does not
-  // cancel it on destroy. Fired on a destroyed editor, its serializer reads a
-  // context that is gone and throws from a timer nothing can catch — which
-  // the window error handler then reports to the user as a failure. The edit
-  // it would report was flushed just above, so unsubscribe before teardown:
-  // the pending handler finds no listener and serializes nothing.
-  previous?.action((ctx) => {
-    ctx.get(listenerCtx).listeners.markdownUpdated.length = 0;
-  });
+  if (markdownRefresh) clearTimeout(markdownRefresh);
+  markdownRefresh = null;
   await previous?.destroy();
   if (editorContainer) editorContainer.innerHTML = "";
   readOnly = msg.readOnly === true;
@@ -978,6 +1042,7 @@ async function reinitEditor(msg: InitMessage): Promise<void> {
   showCurrentSuggestion();
   forceDiffRefresh();
   refreshOutline();
+  keepPlace();
   reportReady(true);
 }
 
@@ -992,11 +1057,18 @@ function topLevelBlocks(doc: PmDocNode): Array<{ node: PmDocNode; pos: number }>
 }
 
 /** The document the host just sent is the base the next edit is diffed against. */
-function resetEditBase(epoch: number | undefined): void {
+function resetEditBase(epoch: number | undefined, received?: PmDocNode): void {
   if (typeof epoch === "number") editEpoch = epoch;
   editor?.action((ctx) => {
-    editBaseDoc = ctx.get(editorViewCtx).state.doc;
+    editBaseDoc = received ?? ctx.get(editorViewCtx).state.doc;
   });
+  fileDoc = editBaseDoc;
+  postedEdits = [];
+}
+
+/** Forget the documents kept for edits the host has dealt with. */
+function settleEdits(seq: number | undefined): void {
+  while (seq !== undefined && postedEdits.length > 0 && postedEdits[0]!.seq <= seq) fileDoc = postedEdits.shift()!.doc;
 }
 
 function scheduleBlockEdits(): void {
@@ -1023,12 +1095,14 @@ function flushBlockEdits(): void {
       const doc = ctx.get(editorViewCtx).state.doc;
       message = blockEditsBetween(base, doc, ctx.get(serializerCtx));
       editBaseDoc = doc;
+      if (message) postedEdits.push({ seq: message.seq!, doc });
     });
   } catch (err) {
     // The edit can't be reported, so the document no longer matches the
     // file: stop diffing against it and let the host re-render from the file
     // (a new base arrives with it) and say so.
     editBaseDoc = null;
+    fileDoc = null;
     postError("edit-blocks", err);
     return;
   }
@@ -1052,6 +1126,7 @@ function blockEditsBetween(
   return {
     type: "edit-blocks",
     epoch: editEpoch,
+    seq: ++editSeq,
     baseTypes: baseBlocks.map((n) => n.type.name),
     edits: changes.map((c) => ({
       from: c.from,
@@ -1489,14 +1564,19 @@ function makeAnchorHighlightPlugin(): Plugin {
       decorations(state) {
         return HIGHLIGHT_PLUGIN_KEY.getState(state) as DecorationSet | undefined;
       },
-      handleClickOn(_view, _pos, _node, _nodePos, event) {
+      handleClickOn(view, pos, _node, _nodePos, event) {
         const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(
           ".mdc-anchor-highlight",
         );
         if (!target) return false;
-        const commentId = target.getAttribute("data-comment-id");
-        if (!commentId) return false;
-        showThread(commentId);
+        const named = target.getAttribute("data-comment-id");
+        if (!named) return false;
+        // Several threads on the same words: each click opens the next one.
+        const set = HIGHLIGHT_PLUGIN_KEY.getState(view.state) as DecorationSet | undefined;
+        const here = new Set((set?.find(pos, pos) ?? []).map((d) => (d.spec as { id: string }).id));
+        const listed = sidebarPush.threads.map((t) => t.id).filter((id) => here.has(id));
+        const open = listed.indexOf(commentRail.openId ?? "");
+        showThread(open < 0 ? named : listed[(open + 1) % listed.length]!);
         target.classList.remove("mdc-anchor-highlight--pulse");
         // eslint-disable-next-line @typescript-eslint/no-unused-expressions
         void target.offsetWidth; // restart CSS animation
@@ -1707,8 +1787,7 @@ function jumpToAnchor(comment: CommentSummary): void {
     if (readOnly) {
       // Read-only: the highlight already sits at the thread's source position;
       // jump to it rather than re-finding the text.
-      const set = HIGHLIGHT_PLUGIN_KEY.getState(view.state) as DecorationSet | undefined;
-      const deco = set?.find(undefined, undefined, (spec) => (spec as { id?: string }).id === comment.id)[0];
+      const deco = threadRanges(view.state, comment.id)[0];
       if (!deco) {
         showToast("Couldn't locate this comment's anchor in the document. The text may have changed.");
         return;
@@ -2268,6 +2347,8 @@ function makeMermaidWidget(src: string, view: EditorView): HTMLElement {
   return wrap;
 }
 
+let refreshSelectionBar = (): void => {};
+
 function installAddCommentAffordance(): void {
   const compose = (ask: boolean): void => {
     bar.hide();
@@ -2307,7 +2388,10 @@ function installAddCommentAffordance(): void {
   window.addEventListener("blur", endDrag);
 
   const updateBar = (): void => {
-    if (!editor || !editorScrollEl) return;
+    if (!editor || !editorScrollEl) {
+      bar.hide();
+      return;
+    }
     let shown = false;
     if (!dragging) {
       editor.action((ctx) => {
@@ -2333,6 +2417,7 @@ function installAddCommentAffordance(): void {
     }
     if (!shown) bar.hide();
   };
+  refreshSelectionBar = updateBar;
   document.addEventListener("scroll", updateBar, true);
 
   // Refresh the bar's position and keep lastNonEmptySelection in
@@ -2587,6 +2672,11 @@ function applyBlockLevelReplacement(tr: Transaction, prev: PmDocNode, next: PmDo
   return offsetOf(next, nextEnd);
 }
 
+/** The frame that puts the scroll position back after an outside change. */
+let scrollRestore = 0;
+
+const EDIT_GAVE_WAY = "Your last edit wasn't saved: the same text was changed outside this view.";
+
 function applyExternalChange(
   text: string,
   changed?: ChangeSummary | null,
@@ -2594,11 +2684,11 @@ function applyExternalChange(
   toast?: string,
   quiet?: boolean,
   reveal?: boolean,
+  settled?: number,
 ): void {
   if (!editor) return;
-  // Cancel a still-pending local edit post. The keystroke that scheduled it
-  // predates this external (Claude) change, so letting it fire would overwrite
-  // Claude's edit with our stale text.
+  // An edit still waiting was made against the old text. What it typed is
+  // merged below and scheduled again, against the new one.
   if (editDebounce) {
     clearTimeout(editDebounce);
     editDebounce = null;
@@ -2609,6 +2699,9 @@ function applyExternalChange(
   cachedMarkdown = text;
   // The source positions in the re-parsed document index this string.
   sourceMarkdown = text;
+  settleEdits(settled ?? editSeq);
+  let received: PmDocNode | undefined;
+  let lost = false;
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
     const parser = ctx.get(parserCtx);
@@ -2619,7 +2712,24 @@ function applyExternalChange(
     const prev = withoutDerivedAttrs(view.state.doc);
     const next = withoutDerivedAttrs(parsed);
 
-    const start = prev.content.findDiffStart(next.content);
+    let tr = view.state.tr;
+    let revealTo = next.content.size;
+    let landed = false;
+    if (!readOnly && fileDoc) {
+      try {
+        const merged = mergeOutside(tr, fileDoc, next, withoutDerivedAttrs);
+        landed = true;
+        revealTo = merged.end;
+        lost = merged.lost;
+        if (merged.unsent) received = parsed;
+        if (!tr.docChanged) return; // the same text: dispatch nothing
+      } catch (err) {
+        postError("merge", err);
+        tr = view.state.tr;
+      }
+    }
+
+    const start = landed ? 0 : prev.content.findDiffStart(next.content);
     if (start == null) return; // same document: dispatch nothing
 
     // Replace only what differs, at character precision — not the whole
@@ -2627,12 +2737,9 @@ function applyExternalChange(
     // every keystroke outside the changed span. A whole-document replacement
     // mapped everything onto the end of the new document — so Cmd+Z after an
     // agent's edit undid nothing and jumped to the end of the file.
-    let tr = view.state.tr;
-    let revealTo = next.content.size;
-    let landed = false;
     try {
       const diffEnd = prev.content.findDiffEnd(next.content);
-      if (diffEnd) {
+      if (!landed && diffEnd) {
         let { a: endA, b: endB } = diffEnd;
         const overlap = start - Math.min(endA, endB);
         if (overlap > 0) {
@@ -2682,17 +2789,23 @@ function applyExternalChange(
       // has to show what changed.
       const at = view.domAtPos(view.state.selection.from);
       const el = at.node.nodeType === Node.ELEMENT_NODE ? (at.node as Element) : at.node.parentElement;
-      el?.scrollIntoView({ block: "nearest" });
+      if (el) smoothScrollIntoView(el, "nearest");
     }
   });
   // Edit mode diffs the next edit against the file's text, not what was typed before it.
-  resetEditBase(epoch);
+  resetEditBase(epoch, received);
+  if (received) {
+    scheduleBlockEdits();
+    scheduleMarkdownRefresh();
+  }
+  refreshOutline();
 
   // Without `reveal`, keep the viewport where it was — the replacement
   // doesn't scroll on its own, and the changed blocks may have been above it.
   // `reveal` already scrolled to the change above, via `tr.scrollIntoView()`.
-  if (!reveal && scroller) {
-    requestAnimationFrame(() => {
+  if (reveal) cancelAnimationFrame(scrollRestore);
+  else if (scroller) {
+    scrollRestore = requestAnimationFrame(() => {
       scroller.scrollTop = prevScrollTop;
     });
   }
@@ -2700,6 +2813,7 @@ function applyExternalChange(
   showCurrentSuggestion();
   forceDiffRefresh();
 
+  if (lost && !toast) toast = EDIT_GAVE_WAY;
   // The host re-read the file because it couldn't take an edit: say that, not "edited on disk".
   if (toast) {
     showToast(toast, 8000);
@@ -2875,7 +2989,7 @@ window.addEventListener("message", (e: MessageEvent<IncomingMessage>) => {
     // After any `init` still building: applied to no editor, the change and
     // its epoch would be lost, and every later edit would carry the old one.
     initQueue = initQueue
-      .then(() => applyExternalChange(msg.text, msg.changed, msg.epoch, msg.toast, msg.quiet, msg.reveal))
+      .then(() => applyExternalChange(msg.text, msg.changed, msg.epoch, msg.toast, msg.quiet, msg.reveal, msg.settled))
       .catch((err) => postError("externalChange", err));
   } else if (msg.type === "frontmatter") {
     renderFrontmatter(msg.frontmatter);
@@ -2884,6 +2998,7 @@ window.addEventListener("message", (e: MessageEvent<IncomingMessage>) => {
   applyLineNumberLayout();
     refreshLineNumbers();
   } else if (msg.type === "sidecar-changed") {
+    settleEdits(msg.settled);
     sidebarState.comments = msg.comments ?? [];
     sidebarState.suggestions = msg.suggestions ?? [];
     takeSidebarPush(msg);

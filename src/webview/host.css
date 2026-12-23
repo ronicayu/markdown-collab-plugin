@@ -78,6 +78,10 @@ body { overflow: hidden; }
   /* Never split a word to squeeze a column; the table scrolls instead. */
   overflow-wrap: break-word;
 }
+/* A cell with nothing in it yet keeps room to click and type. */
+.milkdown .ProseMirror[contenteditable="true"] :is(th, td):has(> p:only-child > br:only-child) {
+  min-width: 6em;
+}
 /* URLs and identifiers are the exception: too long to hold a column open. */
 .milkdown table:not(.mdc-html table) :is(a, code) {
   overflow-wrap: anywhere;

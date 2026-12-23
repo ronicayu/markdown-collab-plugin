@@ -18,6 +18,7 @@ import {
   mcpToolsDirective,
   type ReviewPayload,
   type SendMode,
+  REMEMBERED_SEND_MODE_KEY,
 } from "../sendToClaude";
 import {
   CHANGE_HINT,
@@ -67,7 +68,6 @@ async function invokeCopyClaudePrompt(): Promise<void> {
   );
 }
 
-const REMEMBERED_SEND_MODE_KEY = "markdownCollab.rememberedSendMode";
 
 function isConcreteSendMode(v: unknown): v is Exclude<SendMode, "ask"> {
   return v === "headless" || v === "terminal" || v === "clipboard";

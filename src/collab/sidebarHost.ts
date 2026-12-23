@@ -44,6 +44,8 @@ export interface SidebarHostContext {
   /** Re-push the sidebar's state (after a setting the webview shows changed). */
   refresh(): void;
   post(msg: unknown): void;
+  /** Sends go to a Claude run the extension starts itself, which brings its own instructions. */
+  runsClaudeItself(): boolean;
 }
 
 // `accept-suggestion` / `reject-suggestion` aren't admitted: the provider handles
@@ -131,7 +133,7 @@ export async function handleSidebarMessage(msg: SidebarMessage, ctx: SidebarHost
       return;
     case "install-skill":
       await vscode.commands.executeCommand("markdownCollab.installClaudeSkill");
-      await postSkillStatus(ctx.post);
+      await postSkillStatus(ctx);
       return;
     case "set-read-only":
       // The provider's to handle; `isSidebarMessage` never admits it here.
@@ -220,10 +222,10 @@ function sidebarAuthor(): string {
  * here and the post follows when it settles), and without Claude Code the
  * status goes out as "current" — nothing to show.
  */
-export async function postSkillStatus(post: (msg: unknown) => void): Promise<void> {
+export async function postSkillStatus(ctx: Pick<SidebarHostContext, "post" | "runsClaudeItself">): Promise<void> {
   const [status, claudeCode] = await Promise.all([
     checkClaudeSkill(os.homedir()),
     claudeBinaryFound().catch(() => false),
   ]);
-  post({ type: "skill-status", status: skillBannerStatus(status, claudeCode) });
+  ctx.post({ type: "skill-status", status: skillBannerStatus(status, claudeCode && !ctx.runsClaudeItself()) });
 }

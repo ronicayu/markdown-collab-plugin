@@ -28,6 +28,8 @@ export interface BlockEditsMessage {
   type: "edit-blocks";
   /** The host's document epoch the edit is based on (bumped on every re-render it sends). */
   epoch: number;
+  /** Counts the editor's messages, so a push can say which of them the text it carries has settled. */
+  seq?: number;
   /** The base document's block types, so the host can check its table describes the same blocks. */
   baseTypes: string[];
   edits: BlockEdit[];

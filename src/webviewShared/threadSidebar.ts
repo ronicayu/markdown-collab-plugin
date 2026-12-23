@@ -995,6 +995,9 @@ export function createThreadSidebar(host: ThreadSidebarHost): ThreadSidebarHandl
         onClick: () => {
           editingCommentId = editingKey;
           if (currentState) renderThreads(currentState);
+          const box = cardFor(thread.id)?.querySelector<HTMLTextAreaElement>(".mc-composer textarea");
+          box?.focus();
+          box?.setSelectionRange(box.value.length, box.value.length);
         },
       },
       {

@@ -265,6 +265,9 @@ export class ClaudePendingTracker {
       return { threadIds: [], evidence: "inferred", active: false };
     }
     const remaining = stillPending(snapshots, threads, this.now(), this.timeoutMs);
+    // The status bar asks nothing itself, so it has to be told. Afterwards:
+    // the caller is in the middle of building its own state.
+    if (remaining.length !== snapshots.length) queueMicrotask(() => this.onChange(docKey));
     if (remaining.length === 0) {
       this.byDoc.delete(docKey);
       this.signals.delete(docKey);

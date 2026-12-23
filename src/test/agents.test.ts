@@ -41,8 +41,12 @@ describe("AGENTS_SNIPPET: mdc is the only way to change a reviewed file", () => 
 
   it("sends an agent without mdc to the human, by Connect's exact palette title", () => {
     const connect = pkg.contributes.commands.find((c: { command: string }) => c.command === "markdownCollab.connectAgent");
-    expect(connect.title.replace(/…$/, "")).toBe("Markdown Collab: Connect an Agent");
+    expect(`${connect.category}: ${connect.title}`.replace(/…$/, "")).toBe("Markdown Collab: Connect an Agent");
     expect(AGENTS_SNIPPET).toContain("If `mdc` isn't there, don't edit the markers — ask the human to run **Markdown Collab: Connect an Agent**");
+  });
+
+  it("no command names the extension twice in the palette", () => {
+    for (const c of pkg.contributes.commands) expect(c.category && c.title.startsWith(c.category), c.command).toBeFalsy();
   });
 
   it("carries no recipe for editing markers or thread lines by hand", () => {

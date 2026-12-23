@@ -52,6 +52,7 @@ function fakeHost(source: string, saves = true): FakeHost {
     },
     refresh: () => calls.push("refresh"),
     post: (msg) => calls.push(`post:${(msg as { type: string }).type}`),
+    runsClaudeItself: () => false,
   };
   return { ctx, written, calls };
 }

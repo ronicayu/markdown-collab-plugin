@@ -29,6 +29,8 @@ vi.mock("vscode", async (importOriginal) => {
   return {
     ...stub,
     WorkspaceEdit,
+    TextEdit: { replace: (range: vscode.Range, newText: string) => ({ range, newText }) },
+    EndOfLine: { LF: 1, CRLF: 2 },
     ViewColumn: { Active: -1, Beside: -2 },
     Uri: { ...stub.Uri, joinPath: (base: { fsPath: string }, ...parts: string[]) => stub.Uri.file([base.fsPath, ...parts].join("/")) },
   };
@@ -282,11 +284,11 @@ describe("a block edit that throws", () => {
 
     // An edit the webview made before it took the re-render isn't spliced in…
     h.send(editBlocks(DOC, 0, BETA_BANG));
-    await vi.waitFor(() => expect(ofType(h, "externalChange")).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 20));
     expect(h.doc.text).toBe(DOC);
     // …and the queue isn't wedged: the next edit, on the latest re-render, lands.
     const alpha: BlockEdit[] = [{ from: 1, to: 2, markdown: "Alpha sentence?", types: ["paragraph"] }];
-    h.send(editBlocks(DOC, ofType(h, "externalChange")[1]!.epoch as number, alpha));
+    h.send(editBlocks(DOC, rerender!.epoch as number, alpha));
     await vi.waitFor(() => expect(h.doc.text).toBe(spliced(DOC, alpha)));
   });
 
@@ -300,20 +302,37 @@ describe("a block edit that throws", () => {
 });
 
 describe("epochs: an edit made on text the editor no longer shows", () => {
-  it("is never dropped silently: the editor is re-rendered from the file with a new epoch, and told why", async () => {
+  it("one that crosses an outside change is left to the editor, which is told which edits the new text has", async () => {
     const h = await openEditor(DOC);
     h.send({ type: "ready" });
     await vi.waitFor(() => expect(ofType(h, "init")).toHaveLength(1));
-    expect(ofType(h, "init")[0]!.epoch).toBe(1);
+    h.send({ ...editBlocks(DOC, 1, BETA_BANG), seq: 7 });
+    await vi.waitFor(() => expect(h.doc.text).toBe(spliced(DOC, BETA_BANG)));
     // Someone else changes the file: the editor is sent it at epoch 2…
-    h.doc.text = DOC.replace("Alpha", "Omega");
+    const changed = h.doc.text.replace("Alpha", "Omega");
+    h.doc.text = changed;
     for (const l of changeListeners) l({ document: h.doc });
-    expect(ofType(h, "externalChange").at(-1)).toMatchObject({ epoch: 2 });
-    // …while an edit made on epoch 1 is on its way.
-    h.send(editBlocks(DOC, 1, BETA_BANG));
-    await vi.waitFor(() => expect(ofType(h, "externalChange")).toHaveLength(2));
-    expect(ofType(h, "externalChange")[1]).toMatchObject({
+    expect(ofType(h, "externalChange").at(-1)).toMatchObject({ epoch: 2, settled: 7 });
+    // …while an edit made on epoch 1 is on its way. The editor still has what
+    // it typed, and sends it again on the new text: nothing to write or say.
+    h.send({ ...editBlocks(DOC, 1, BETA_BANG), seq: 8 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.doc.text).toBe(changed);
+    expect(ofType(h, "externalChange")).toHaveLength(1);
+  });
+
+  it("one from before a rebuild on other text is refused, and the editor told why", async () => {
+    const h = await openEditor(DOC);
+    h.send({ type: "ready" });
+    await vi.waitFor(() => expect(ofType(h, "init")).toHaveLength(1));
+    h.doc.text = DOC.replace("Alpha", "Omega");
+    h.send({ type: "ready" });
+    await vi.waitFor(() => expect(ofType(h, "init")).toHaveLength(2));
+    h.send({ ...editBlocks(DOC, 1, BETA_BANG), seq: 1 });
+    await vi.waitFor(() => expect(ofType(h, "externalChange")).toHaveLength(1));
+    expect(ofType(h, "externalChange")[0]).toMatchObject({
       epoch: 3,
+      settled: 1,
       text: proseOf(h.doc.text),
       toast: expect.stringContaining("wasn't saved"),
     });
@@ -357,9 +376,9 @@ describe("epochs: an edit made on text the editor no longer shows", () => {
     expect(pushed).toHaveLength(1);
     expect(pushed[0]).toMatchObject({ text: proseOf(h.doc.text), epoch: 1 });
     expect(pushed[0]!.text).toContain("Formatted.");
-    // An edit made before the editor took it is refused, not spliced into the new text.
+    // An edit made before the editor took it isn't spliced into the new text.
     h.send(editBlocks(DOC, 0, [{ from: 1, to: 2, markdown: "Alpha?", types: ["paragraph"] }]));
-    await vi.waitFor(() => expect(ofType(h, "externalChange")).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 20));
     expect(proseOf(h.doc.text)).not.toContain("Alpha?");
   });
 });
@@ -745,5 +764,60 @@ describe("the document's write queue, shared with other writers", () => {
     await tool;
     expect(seen).toBe(spliced(DOC, BETA_BANG));
     expect(h.doc.text).toBe(spliced(DOC, BETA_BANG).replace("Alpha sentence.", "Alpha sentence, revised."));
+  });
+});
+
+describe("the file changed on disk while the document had unsaved edits", () => {
+  /** A disk that, like VS Code's own check, refuses a save over a file holding anything else than it last saw. */
+  async function openOnDisk(source: string): Promise<{ h: Harness; disk: { text: string } }> {
+    const disk = { text: source };
+    (vscode.workspace as unknown as Record<string, unknown>).fs = {
+      readFile: async () => new TextEncoder().encode(disk.text),
+      writeFile: async (_uri: unknown, bytes: Uint8Array) => {
+        disk.text = new TextDecoder().decode(bytes);
+      },
+    };
+    const h = await openEditor(source);
+    let seen = source;
+    h.doc.save = async () => {
+      if (disk.text !== seen && disk.text !== h.doc.text) return false;
+      disk.text = seen = h.doc.text;
+      h.doc.isDirty = false;
+      return true;
+    };
+    h.send({ type: "ready" });
+    await vi.waitFor(() => expect(h.posted.some((m) => m.type === "init")).toBe(true));
+    return { h, disk };
+  }
+  const type = async (h: Harness, block: number, text: string): Promise<void> => {
+    const { epoch } = h.posted.filter((m) => m.epoch !== undefined).at(-1)!;
+    h.send(editBlocks(h.doc.text, epoch as number, [{ from: block, to: block + 1, markdown: text, types: ["paragraph"] }]));
+    await vi.waitFor(() => expect(h.doc.text).toContain(text));
+  };
+
+  afterEach(() => {
+    delete (vscode.workspace as unknown as Record<string, unknown>).fs;
+  });
+
+  it("saves both and shows the outside change", async () => {
+    const { h, disk } = await openOnDisk(DOC);
+    await type(h, 1, "Alpha sentence, typed.");
+    disk.text = DOC.replace("Beta sentence.", "Beta, by an agent.");
+    const both = "# Doc\n\nAlpha sentence, typed.\n\nBeta, by an agent.\n";
+    await vi.waitFor(() => expect(disk.text).toBe(both), { timeout: 3000 });
+    expect(h.doc.text).toBe(both);
+    expect(h.doc.isDirty).toBe(false);
+    expect(h.posted.filter((m) => m.type === "externalChange").at(-1)).toMatchObject({ text: both });
+    expect(h.shown.warning).not.toHaveBeenCalled();
+  });
+
+  it("leaves both sides alone when they changed the same words", async () => {
+    const { h, disk } = await openOnDisk(DOC);
+    await type(h, 1, "Alpha typed.");
+    const theirs = DOC.replace("Alpha sentence.", "Alpha agent.");
+    disk.text = theirs;
+    await vi.waitFor(() => expect(h.shown.warning).toHaveBeenCalled(), { timeout: 3000 });
+    expect(disk.text).toBe(theirs);
+    expect(h.doc.text).toContain("Alpha typed.");
   });
 });
