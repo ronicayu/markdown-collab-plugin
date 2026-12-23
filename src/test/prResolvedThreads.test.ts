@@ -95,6 +95,24 @@ describe("parseReviewThreadsPage", () => {
   });
 });
 
+describe("githubPlatform.listExistingComments line ranges", () => {
+  it("carries the first line of a multi-line comment, also once it is outdated", async () => {
+    setCliRunner(async (_bin, args) => ({
+      code: 0,
+      stdout: args.includes("graphql")
+        ? threadsPage([])
+        : JSON.stringify([
+          restComment(1, { line: 9, start_line: 3 }),
+          restComment(2, { line: 9, start_line: null }),
+          restComment(3, { line: null, start_line: null, original_line: 7, original_start_line: 5 }),
+        ]),
+      stderr: "",
+    }) as RunCliResult);
+    const out = await githubPlatform.listExistingComments(ctx());
+    expect(out.map((c) => [c.startLine, c.line])).toEqual([[3, 9], [undefined, 9], [5, 7]]);
+  });
+});
+
 describe("githubPlatform.listExistingComments resolved enrichment", () => {
   it("marks comments resolved from their review thread", async () => {
     setCliRunner(async (_bin, args) => {

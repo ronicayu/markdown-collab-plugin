@@ -61,6 +61,7 @@ interface ExistingPrComment {
   body: string;
   path: string;
   line: number;
+  startLine?: number;
   side: "RIGHT" | "LEFT";
   createdAt: string;
   url: string;
@@ -219,7 +220,7 @@ function threadsFrom(comments: ExistingPrComment[]): ExistingPrComment[][] {
   }
   return Array.from(byThread.values())
     .map((list) => list.slice().sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)))
-    .sort((a, b) => a[0].line - b[0].line);
+    .sort((a, b) => (a[0].startLine ?? a[0].line) - (b[0].startLine ?? b[0].line));
 }
 
 function allCardKeys(): string[] {
@@ -572,7 +573,7 @@ function renderCommentMarkers(): void {
       if (!prev || Date.parse(c.createdAt) < Date.parse(prev.createdAt)) heads.set(key, c);
     }
     for (const [key, head] of heads) {
-      add(head.line, { kind: "existing", key, resolved: head.resolved === true });
+      add(head.startLine ?? head.line, { kind: "existing", key, resolved: head.resolved === true });
     }
   }
 
@@ -1142,8 +1143,8 @@ function renderExistingThread(thread: ExistingPrComment[]): HTMLElement {
   card.setAttribute("aria-label", `${head.author}: ${head.body.slice(0, 60)}`);
 
   card.appendChild(buildCardHead({
-    quoteLine: head.line,
-    lineLabel: lineRangeLabel(undefined, head.line),
+    quoteLine: head.startLine ?? head.line,
+    lineLabel: lineRangeLabel(head.startLine, head.line),
     collapsed,
     toggleAriaLabel: "Collapse or expand this comment thread",
     toggleTitle: "Collapse / expand this thread",

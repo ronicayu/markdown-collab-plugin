@@ -704,7 +704,12 @@ export class PrReviewController implements vscode.Disposable {
       t?.dispose();
       this.session.threadsByDraft.delete(id);
     }
-    PrReviewPanel.notifyDraftsChanged(this.session.ctx, this.draftHostApi());
+    // The submitted comments first, then the drafts they were: the panel never shows neither.
+    const session = this.session;
+    session.existingComments = null;
+    session.existingCommentsLoading = null;
+    await PrReviewPanel.refreshExisting(session.ctx);
+    if (this.session === session) PrReviewPanel.notifyDraftsChanged(session.ctx, this.draftHostApi());
     const skipped = stale.length > 0
       ? ` ${stale.length} stale draft${stale.length === 1 ? "" : "s"} kept for rework.`
       : "";

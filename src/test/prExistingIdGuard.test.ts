@@ -245,3 +245,32 @@ describe("PrReviewController: partial-load notice", () => {
     }
   });
 });
+
+describe("PrReviewController: after a submit", () => {
+  it("fetches the platform's comments again, so the submitted ones are there", async () => {
+    const onPlatform: ExistingPrComment[] = [];
+    const { api, controller } = withSession(onPlatform);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const internals = controller as any;
+    internals.session.rangesByPath.set("docs/a.md", [{ start: 1, end: 9 }]);
+    let fetches = 0;
+    internals.session.platform.listExistingComments = async () => {
+      fetches++;
+      return [...onPlatform];
+    };
+    internals.session.platform.submitReview = async (_c: PrContext, review: { comments: { body: string }[] }) => {
+      for (const c of review.comments) onPlatform.push(comment({ body: c.body }));
+      return { url: "https://example.invalid/review" };
+    };
+    await internals.persistDrafts(() => [
+      { id: "d1", path: "docs/a.md", line: 3, side: "RIGHT", body: "from a draft", createdAt: "2026-07-01T00:00:00Z" },
+    ]);
+    expect(await api.getExistingCommentsFor("docs/a.md")).toEqual([]);
+
+    await internals.submitPrReview("comment", undefined);
+
+    expect((await api.getExistingCommentsFor("docs/a.md")).map((c) => c.body)).toEqual(["from a draft"]);
+    expect(fetches).toBe(2);
+    expect(internals.loadDrafts()).toEqual([]);
+  });
+});

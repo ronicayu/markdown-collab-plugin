@@ -77,8 +77,10 @@ export interface ExistingPrComment {
   body: string;
   /** Repo-relative path, head side. */
   path: string;
-  /** 1-based line number this comment anchors to. */
+  /** 1-based line number this comment anchors to; the last one of a range. */
   line: number;
+  /** First line of a multi-line comment, when the platform reports it. */
+  startLine?: number;
   /** "RIGHT" for head-side, "LEFT" for base-side. */
   side: "RIGHT" | "LEFT";
   /** ISO-8601 creation timestamp. */

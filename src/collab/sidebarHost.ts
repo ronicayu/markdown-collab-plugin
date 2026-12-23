@@ -130,6 +130,7 @@ export async function handleSidebarMessage(msg: SidebarMessage, ctx: SidebarHost
       // send mode, or the picker when there isn't one yet.
       if (!(await savedForAgent(ctx))) return;
       await vscode.commands.executeCommand("markdownCollab.askClaudeToReview", uri);
+      void postSkillStatus(ctx);
       return;
     case "install-skill":
       await vscode.commands.executeCommand("markdownCollab.installClaudeSkill");
@@ -153,6 +154,8 @@ async function send(ctx: SidebarHostContext, command: string, ...args: unknown[]
   }
   const outcome = await vscode.commands.executeCommand<DispatchOutcome>(command, ...args);
   ctx.post({ type: "send-result", outcome, saved: true });
+  // The picker may just have chosen a run the extension starts, which needs no skill.
+  void postSkillStatus(ctx);
 }
 
 /** Flush the editor to disk for an agent; false, having said so, when the save failed. */
