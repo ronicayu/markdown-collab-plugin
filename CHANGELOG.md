@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Added: suggestions show in the document as tracked changes
+
+A pending suggestion used to be a tinted passage in the document, with the
+change itself only in the comments panel. The document now shows the change in
+place: old words struck through, new words in green, formatting included. The
+note and the Accept / Reject buttons sit beside the current one, in the margin
+or under its paragraph, and never over the text. `a` accepts, `x` rejects, and
+the view moves on to the next; `j` / `k` step through them and `Esc` hides the
+buttons. A key never decides a change that is off screen: the first press
+scrolls to it. Nothing about the file format changes.
+
+### Changed: Chinese, Japanese and Thai suggestions are compared word by word
+
+A one-word change marked the whole clause as replaced.
+
+### Fixed: a suggestion on a whole heading line doubled its `#` marks
+
+Accepting `## New title` for `## Old title` wrote `## ## New title`.
+
 ## 0.35.59 — 2026-11-27 (pre-release)
 
 ### Changed: the comments panel starts hidden

@@ -110,6 +110,6 @@ describe("proseRefreshMessage", () => {
     expect(after).toContain("lastWebviewProse = refresh.text");
     // Posted through `pushDocument`, which starts a new document epoch so an
     // edit-mode report made against the old text is dropped.
-    expect(after).toContain("pushDocument(refresh)");
+    expect(after).toContain("pushDocument({ ...refresh, quiet: true })");
   });
 });

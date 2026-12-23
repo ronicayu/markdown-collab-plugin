@@ -167,6 +167,14 @@ describe("serialization safety", () => {
   }
 });
 
+describe("suggesting a whole heading line", () => {
+  it("does not double the heading's # marks on accept", () => {
+    const { source, suggestion } = suggestOn("## Old title\n\nText.\n", "## Old title", "## New title");
+    expect(suggestion).toMatchObject({ original: "Old title", proposed: "New title" });
+    expect(stripAllInlineMarkup(acceptSuggestion(source, suggestion.anchorId))).toContain("## New title\n\nText.");
+  });
+});
+
 describe("suggestion integrity", () => {
   it("flags a suggestion whose anchor markers were removed", () => {
     const { source, suggestion } = suggestOn(DOC, "exponential backoff", "x");

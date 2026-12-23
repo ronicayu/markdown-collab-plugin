@@ -23,8 +23,14 @@ export interface DiffOp {
 // exactly, which is what lets the diff re-render the text verbatim.
 const TOKEN_RE = /[\p{L}\p{N}_]+|\s+|[^\s\p{L}\p{N}_]/gu;
 
+// Written without spaces between words, so a run of letters is a whole clause.
+const UNSPACED_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const words = new Intl.Segmenter(undefined, { granularity: "word" });
+
 export function tokenize(text: string): string[] {
-  return text.match(TOKEN_RE) ?? [];
+  const tokens = text.match(TOKEN_RE) ?? [];
+  if (!UNSPACED_RE.test(text)) return tokens;
+  return tokens.flatMap((t) => (UNSPACED_RE.test(t) ? Array.from(words.segment(t), (s) => s.segment) : [t]));
 }
 
 /** A run of pure whitespace doesn't count as a "changed word" — two sentences
@@ -84,6 +90,58 @@ export function diffTokens(a: string[], b: string[]): DiffOp[] {
 
 export function diffWords(original: string, proposed: string): DiffOp[] {
   return diffTokens(tokenize(original), tokenize(proposed));
+}
+
+/** One replaced run: tokens `[aFrom, aTo)` of the original give way to `[bFrom, bTo)` of the proposal. */
+export interface TokenChange {
+  aFrom: number;
+  aTo: number;
+  bFrom: number;
+  bTo: number;
+}
+
+/**
+ * The runs that differ between two token lists, by index. Changes with only
+ * whitespace between them join into one, so a replaced phrase reads as old
+ * phrase, new phrase rather than alternating word by word.
+ *
+ * `null` when the lists are too long to compare or share too little for a
+ * word-by-word view to read well (same limits as `isBulkRewrite`).
+ */
+export function tokenChanges(a: string[], b: string[]): TokenChange[] | null {
+  if (a.length > MAX_DIFF_TOKENS || b.length > MAX_DIFF_TOKENS) return null;
+  // One character per distinct token, so an op's length is its token count.
+  const codes = new Map<string, string>();
+  const code = (t: string): string => {
+    let c = codes.get(t);
+    if (c === undefined) codes.set(t, (c = String.fromCharCode(codes.size + 1)));
+    return c;
+  };
+  const changes: TokenChange[] = [];
+  let i = 0;
+  let j = 0;
+  let kept = 0;
+  for (const op of diffTokens(a.map(code), b.map(code))) {
+    const n = op.text.length;
+    if (op.kind === "equal") {
+      kept += countMeaningful(a.slice(i, i + n));
+      i += n;
+      j += n;
+      continue;
+    }
+    const last = changes[changes.length - 1];
+    let change = last;
+    if (!last || a.slice(last.aTo, i).some(isMeaningful)) {
+      change = { aFrom: i, aTo: i, bFrom: j, bTo: j };
+      changes.push(change);
+    }
+    if (op.kind === "del") i += n;
+    else j += n;
+    change.aTo = i;
+    change.bTo = j;
+  }
+  const longer = Math.max(countMeaningful(a), countMeaningful(b), 1);
+  return (longer - kept) / longer > MAX_CHANGE_RATIO ? null : changes;
 }
 
 /** Past this length on either side, a word diff is too big to read as one

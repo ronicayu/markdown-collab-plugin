@@ -14,7 +14,7 @@ import { diffWords, exceedsTokenCap, isBulkRewrite, MAX_DIFF_TOKENS, suggestionG
  * doesn't carry the JSON `agent` flag), so it falls back to the known-slug
  * check — every slug this extension has ever written.
  */
-function authorLabel(author: string): string {
+export function authorLabel(author: string): string {
   return isAgentComment({ author }) ? agentDisplayName(author).noun : author;
 }
 
@@ -182,6 +182,13 @@ export function buildCommentBody(body: string): HTMLElement {
   const el = document.createElement("div");
   el.className = "mc-card__body-md";
   el.innerHTML = commentRenderer().render(body);
+  return el;
+}
+
+/** Like `buildCommentBody`, for a fragment of a paragraph: inline Markdown only, no block structure. */
+export function buildInlineMarkdown(text: string): HTMLElement {
+  const el = document.createElement("span");
+  el.innerHTML = commentRenderer().renderInline(text);
   return el;
 }
 

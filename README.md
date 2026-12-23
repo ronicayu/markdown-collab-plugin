@@ -38,7 +38,7 @@ Without the extension, the Claude Code plugin is also available on its own: `cla
 1. **Comment.** Select a passage in the rendered document and write a note. The thread is written into the file, around the exact text it points at — and nothing else in the file changes.
 2. **Send.** One button. Your agent gets your unresolved threads and the document.
 3. **The agent works.** It edits the doc and replies in each thread with what it changed. Sent as suggestions, it proposes changes instead. The thread card shows what the agent is doing while it does it.
-4. **Accept or reject.** A suggestion is a tracked change. Accept applies it; Reject keeps your wording; **Accept all** takes the whole batch after a second click.
+4. **Accept or reject.** A suggestion shows in the document as a tracked change: the old words struck through, the new ones in green. Accept (`a`) applies it, Reject (`x`) keeps your wording, and the view moves on to the next one. **Accept all**, in the comments panel, takes the whole batch after a second click.
 5. **Resolve** when you're satisfied, or reply and go round again.
 
 ![A pending suggestion accepted with a click, then a thread resolved](media/gifs/review-loop.gif)
@@ -129,8 +129,11 @@ Earlier versions registered the review tools with each client over MCP. Those re
 | `r` | the view | Reply to the highlighted thread |
 | `e` | the view | Resolve or reopen the highlighted thread |
 | `o` | the view | Open the highlighted thread's text in the editor |
+| `j` / `k` | the view | Next or previous suggestion |
+| `a` / `x` | the view | Accept or reject the current suggestion |
+| `Esc` | the view | Hide the current suggestion's buttons |
 
-The single keys do nothing while you're typing. There's no key for accepting a suggestion on purpose: that stays a click on the card you can see.
+The single keys do nothing while you're typing. `a` and `x` only decide a change you can see: if it's off screen, the first press scrolls to it.
 
 ## Commands
 

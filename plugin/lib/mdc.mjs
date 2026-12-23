@@ -555,7 +555,10 @@ function nextCommentId(thread) {
 }
 function addSuggestion(source, selStart, selEnd, suggestion) {
   if (selEnd < selStart) throw new Error("selEnd must be >= selStart");
-  selStart = startPastHeadingPrefix(source, selStart, selEnd);
+  const contentStart = startPastHeadingPrefix(source, selStart, selEnd);
+  const prefix = source.slice(selStart, contentStart);
+  const proposed = suggestion.proposed.startsWith(prefix) ? suggestion.proposed.slice(prefix.length) : suggestion.proposed;
+  selStart = contentStart;
   const parsed = parse(source);
   const anchorId = mintThreadId([
     ...parsed.threads.map((t) => t.id),
@@ -573,7 +576,7 @@ function addSuggestion(source, selStart, selEnd, suggestion) {
     via: suggestion.via,
     ts: suggestion.ts ?? (/* @__PURE__ */ new Date()).toISOString(),
     original,
-    proposed: suggestion.proposed,
+    proposed,
     note: suggestion.note
   };
   const withMarkers = source.slice(0, selStart) + openMarker + source.slice(selStart, selEnd) + closeMarker + source.slice(selEnd);
