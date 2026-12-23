@@ -804,9 +804,9 @@ describe("the file changed on disk while the document had unsaved edits", () => 
     await type(h, 1, "Alpha sentence, typed.");
     disk.text = DOC.replace("Beta sentence.", "Beta, by an agent.");
     const both = "# Doc\n\nAlpha sentence, typed.\n\nBeta, by an agent.\n";
-    await vi.waitFor(() => expect(disk.text).toBe(both), { timeout: 3000 });
+    await vi.waitFor(() => expect(h.doc.isDirty).toBe(false), { timeout: 3000 });
     expect(h.doc.text).toBe(both);
-    expect(h.doc.isDirty).toBe(false);
+    expect(disk.text).toBe(both);
     expect(h.posted.filter((m) => m.type === "externalChange").at(-1)).toMatchObject({ text: both });
     expect(h.shown.warning).not.toHaveBeenCalled();
   });
