@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -552,14 +553,40 @@ describe("ensureMarkdownCollabDir (L2a)", () => {
     await fsp.rm(root, { recursive: true, force: true });
   });
 
-  it("creates the directory and a .gitignore that keeps out everything but conventions.md", async () => {
+  const git = (...args: string[]): string =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: root, encoding: "utf8" });
+  const OLD_BODY = "*\n!conventions.md\n!.gitignore\n";
+
+  it("creates the directory with nothing for git to see until there are conventions", async () => {
+    git("init", "-q");
     const dir = path.join(root, ".markdown-collab");
     await ensureMarkdownCollabDir(dir);
-    expect((await fsp.stat(dir)).isDirectory()).toBe(true);
-    const gitignore = await fsp.readFile(path.join(dir, ".gitignore"), "utf8");
-    expect(gitignore).toContain("*");
-    expect(gitignore).toContain("!conventions.md");
-    expect(gitignore).toContain("!.gitignore");
+    await fsp.writeFile(path.join(dir, ".mcp-server.json"), "{}");
+    expect(git("status", "--porcelain", "-uall")).toBe("");
+    await fsp.writeFile(path.join(dir, "conventions.md"), "# House style\n");
+    expect(git("status", "--porcelain", "-uall")).toBe("?? .markdown-collab/conventions.md\n");
+  });
+
+  it("replaces the .gitignore earlier versions wrote, which git listed as untracked", async () => {
+    git("init", "-q");
+    const dir = path.join(root, ".markdown-collab");
+    await fsp.mkdir(dir);
+    await fsp.writeFile(path.join(dir, ".gitignore"), OLD_BODY);
+    expect(git("status", "--porcelain")).toBe("?? .markdown-collab/\n");
+    await ensureMarkdownCollabDir(dir);
+    expect(git("status", "--porcelain")).toBe("");
+  });
+
+  it("leaves an earlier version's .gitignore alone once it is committed", async () => {
+    git("init", "-q");
+    const dir = path.join(root, ".markdown-collab");
+    await fsp.mkdir(dir);
+    await fsp.writeFile(path.join(dir, ".gitignore"), OLD_BODY);
+    git("add", "-A");
+    git("commit", "-qm", "add");
+    await ensureMarkdownCollabDir(dir);
+    expect(git("status", "--porcelain")).toBe("");
+    expect(await fsp.readFile(path.join(dir, ".gitignore"), "utf8")).toBe(OLD_BODY);
   });
 
   it("refuses when .markdown-collab is itself a symlink", async () => {

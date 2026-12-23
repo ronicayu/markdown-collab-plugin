@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Opening a repository no longer leaves an untracked `.markdown-collab/` in git.
+  The folder shows up only once you create review conventions to commit. A
+  `.gitignore` left there by an earlier version is updated, unless you committed it.
+
 ## 0.35.63 — 2026-12-23 (pre-release)
 
 ### Fixed
