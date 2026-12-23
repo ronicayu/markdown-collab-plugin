@@ -8,9 +8,10 @@
  *                           "request changes" outside approval rules)
  */
 
+import { createHash } from "crypto";
 import { getCliRunner, getLogger } from "../cli";
-import { mergeBaseSha, parseRemoteUrl } from "../diff";
-import type { ExistingPrComment, PrContext, PrPlatform } from "../types";
+import { locateHeadLine, mergeBaseSha, parseRemoteUrl } from "../diff";
+import type { ExistingPrComment, PrComment, PrContext, PrPlatform } from "../types";
 
 const GLAB = "glab";
 
@@ -52,6 +53,38 @@ export function positionFailureMessage(
     ? ` This branch has commits that aren't pushed — ${path}:${line} may not exist in the MR diff yet. Push the branch and refresh the review, then submit again.`
     : ` Check that ${path}:${line} is part of the MR's diff against ${ctx.baseRef}.`;
   return `GitLab rejected the comment on ${path}:${line}.${hint} (glab: ${detail})`;
+}
+
+/** One end of `position[line_range]`; the line code is `<sha1 of the path>_<old line>_<new line>`. */
+function lineRangeEnd(diff: string, path: string, line: number): Record<string, unknown> {
+  const at = locateHeadLine(diff, line);
+  return {
+    line_code: `${createHash("sha1").update(path).digest("hex")}_${at.oldLine}_${at.newLine}`,
+    ...(at.added ? { type: "new" } : { old_line: at.oldLine }),
+    new_line: at.newLine,
+  };
+}
+
+/** The `line_range` of a multi-line comment; undefined for a single line, or when git has no diff to count in. */
+async function lineRangeFor(ctx: PrContext, c: PrComment): Promise<Record<string, unknown> | undefined> {
+  if (c.startLine === undefined || c.startLine >= c.line) return undefined;
+  const res = await getCliRunner()(
+    "git",
+    [
+      "diff", "--unified=0", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--diff-algorithm=myers",
+      ctx.baseSha, ctx.headSha, "--", c.path,
+    ],
+    { cwd: ctx.repoRoot },
+  );
+  if (res.code !== 0 || !res.stdout.trim()) {
+    getLogger()?.warn("gitlab: no local diff to place a multi-line comment, posting it on its last line", {
+      path: c.path,
+      startLine: c.startLine,
+      line: c.line,
+    });
+    return undefined;
+  }
+  return { start: lineRangeEnd(res.stdout, c.path, c.startLine), end: lineRangeEnd(res.stdout, c.path, c.line) };
 }
 
 export const gitlabPlatform: PrPlatform = {
@@ -129,6 +162,7 @@ export const gitlabPlatform: PrPlatform = {
     // flat fields, so the `position` object never lands and the comment posts as a
     // general MR note with no anchor.
     for (const c of input.comments) {
+      const lineRange = await lineRangeFor(ctx, c);
       const position: Record<string, unknown> = {
         base_sha: ctx.baseSha,
         start_sha: ctx.startSha ?? ctx.baseSha,
@@ -137,6 +171,7 @@ export const gitlabPlatform: PrPlatform = {
         new_path: c.path,
         old_path: c.path,
         new_line: c.line,
+        ...(lineRange && { line_range: lineRange }),
       };
       const payload = { body: c.body, position };
       const res = await runner(
@@ -345,6 +380,7 @@ export const gitlabPlatform: PrPlatform = {
         old_path?: string;
         new_line?: number;
         old_line?: number;
+        line_range?: { start?: { new_line?: number | null; old_line?: number | null } } | null;
       };
     };
     type GlabDiscussion = { id: string; notes: GlabNote[] };
@@ -386,6 +422,8 @@ export const gitlabPlatform: PrPlatform = {
         const line = pos.new_line ?? pos.old_line;
         const path = pos.new_path ?? pos.old_path;
         if (line == null || !path) continue;
+        const start = pos.line_range?.start;
+        const startLine = pos.new_line != null ? start?.new_line : start?.old_line;
         out.push({
           id: String(n.id),
           threadId: d.id,
@@ -393,6 +431,7 @@ export const gitlabPlatform: PrPlatform = {
           body: n.body,
           path,
           line,
+          ...(startLine != null && startLine < line && { startLine }),
           side: pos.new_line != null ? "RIGHT" : "LEFT",
           createdAt: n.created_at,
           url: `${ctx.prUrl}#note_${n.id}`,

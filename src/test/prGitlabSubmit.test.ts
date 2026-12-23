@@ -7,10 +7,12 @@
 // (`commit_id`), so both platforms are asserted here against a context where
 // the local checkout is ahead of the pushed head.
 
+import { createHash } from "crypto";
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { afterEach, describe, expect, it } from "vitest";
 import { getCliRunner, setCliRunner, type RunCliResult } from "../pr/cli";
+import { locateHeadLine } from "../pr/diff";
 import { githubPlatform } from "../pr/platforms/github";
 import { gitlabPlatform, positionFailureMessage } from "../pr/platforms/gitlab";
 import type { PrComment, PrContext } from "../pr/types";
@@ -125,6 +127,102 @@ describe("gitlabPlatform.submitReview position payload", () => {
     await expect(
       gitlabPlatform.submitReview(mrCtx(), { verdict: "comment", comments: [comment] }),
     ).rejects.toThrow(/unexpected response/);
+  });
+});
+
+/** Base lines 5–6 became head lines 5–7, then two lines were added after base line 20. */
+const DIFF = [
+  "diff --git a/docs/a.md b/docs/a.md",
+  "index 1111111..2222222 100644",
+  "--- a/docs/a.md",
+  "+++ b/docs/a.md",
+  "@@ -5,2 +5,3 @@",
+  "-old", "-old", "+new", "+new", "+new",
+  "@@ -20,0 +22,2 @@",
+  "+new", "+new",
+].join("\n");
+
+describe("locateHeadLine", () => {
+  it.each([
+    ["before every hunk", 4, 4, false],
+    ["in a replacement, after the removed lines", 5, 7, true],
+    ["the replacement's last line", 7, 7, true],
+    ["unchanged, below a hunk that grew", 8, 7, false],
+    ["in a pure insertion", 22, 21, true],
+    ["below everything", 24, 21, false],
+  ])("%s", (_name, line, oldLine, added) => {
+    expect(locateHeadLine(DIFF, line)).toEqual({ oldLine, newLine: line, added });
+  });
+
+  it("counts from below a pure deletion", () => {
+    const diff = "@@ -3,2 +2,0 @@\n-old\n-old";
+    expect(locateHeadLine(diff, 2).oldLine).toBe(2);
+    expect(locateHeadLine(diff, 3).oldLine).toBe(5);
+  });
+
+  it("tells a new file from lines added at the top of an old one", () => {
+    const hunk = "@@ -0,0 +1,3 @@\n+a\n+b\n+c";
+    expect(locateHeadLine(`new file mode 100644\nindex 0000000..2222222\n${hunk}`, 2).oldLine).toBe(0);
+    expect(locateHeadLine(`index 1111111..2222222 100644\n${hunk}`, 2).oldLine).toBe(1);
+  });
+});
+
+describe("gitlabPlatform multi-line comments", () => {
+  const withDiff = (diff: RunCliResult): { posted: Array<Record<string, unknown>>; git: string[][] } => {
+    const posted: Array<Record<string, unknown>> = [];
+    const git: string[][] = [];
+    setCliRunner(async (bin, args, opts) => {
+      if (bin === "git") {
+        git.push(args);
+        return diff;
+      }
+      posted.push((JSON.parse(opts!.stdin!) as { position: Record<string, unknown> }).position);
+      return anchoredOk;
+    });
+    return { posted, git };
+  };
+
+  it("posts the whole range, from an unchanged line to an added one", async () => {
+    const { posted, git } = withDiff({ code: 0, stdout: DIFF, stderr: "" });
+    await gitlabPlatform.submitReview(mrCtx(), { verdict: "comment", comments: [{ ...comment, startLine: 4, line: 6 }] });
+    const sha = createHash("sha1").update("docs/a.md").digest("hex");
+    expect(posted[0].new_line).toBe(6);
+    expect(posted[0].line_range).toEqual({
+      start: { line_code: `${sha}_4_4`, old_line: 4, new_line: 4 },
+      end: { line_code: `${sha}_7_6`, type: "new", new_line: 6 },
+    });
+    expect(git[0]).toEqual(expect.arrayContaining(["base111", "pushedhead222", "docs/a.md"]));
+  });
+
+  it("sends no range for a single line", async () => {
+    const { posted, git } = withDiff({ code: 0, stdout: DIFF, stderr: "" });
+    await gitlabPlatform.submitReview(mrCtx(), { verdict: "comment", comments: [{ ...comment, line: 6 }] });
+    expect(posted[0]).not.toHaveProperty("line_range");
+    expect(git).toEqual([]);
+  });
+
+  it("still posts, on the last line, when git doesn't have the MR's commits", async () => {
+    const { posted } = withDiff({ code: 128, stdout: "", stderr: "fatal: bad object" });
+    await gitlabPlatform.submitReview(mrCtx(), { verdict: "comment", comments: [{ ...comment, startLine: 4, line: 6 }] });
+    expect(posted[0].new_line).toBe(6);
+    expect(posted[0]).not.toHaveProperty("line_range");
+  });
+
+  it("reads the range back", async () => {
+    const note = (id: number, position: unknown): unknown => ({ id: `d${id}`, notes: [{ id, body: "b", created_at: "2026-07-01T00:00:00Z", position }] });
+    const at = { new_path: "docs/a.md", old_path: "docs/a.md" };
+    setCliRunner(async () => ({
+      code: 0,
+      stdout: JSON.stringify([
+        note(1, { ...at, new_line: 9, line_range: { start: { new_line: 3, old_line: null }, end: { new_line: 9 } } }),
+        note(2, { ...at, new_line: 9, line_range: { start: { new_line: 9 }, end: { new_line: 9 } } }),
+        note(3, { ...at, new_line: 9, line_range: null }),
+        note(4, { ...at, new_line: null, old_line: 8, line_range: { start: { old_line: 6, new_line: null }, end: { old_line: 8 } } }),
+      ]),
+      stderr: "",
+    }));
+    const out = await gitlabPlatform.listExistingComments(mrCtx());
+    expect(out.map((c) => [c.startLine, c.line])).toEqual([[3, 9], [undefined, 9], [undefined, 9], [6, 8]]);
   });
 });
 
