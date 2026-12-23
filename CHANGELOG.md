@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.61 — 2026-12-23 (pre-release)
 
 ### Fixed: typing in Editing while something else changes the file
 
