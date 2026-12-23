@@ -659,24 +659,53 @@ body { overflow: hidden; }
 .mdc-composer-slot:empty { display: none; }
 
 /* ===========================================================
-   Floating add-comment button + toast
+   Selection toolbar + toast
    =========================================================== */
 
-.mdc-add-comment-btn {
+.mdc-select-bar {
   position: fixed;
   z-index: 1000;
+  padding: 3px;
+  border: 1px solid var(--mc-border);
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  color: var(--vscode-editorWidget-foreground, var(--vscode-editor-foreground));
+  box-shadow: 0 2px 10px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
+}
+.mdc-select-bar__row,
+.mdc-select-bar__formats { display: flex; align-items: center; gap: 2px; }
+.mdc-select-bar [hidden] { display: none; }
+.mdc-select-bar__formats { margin-left: 2px; padding-left: 4px; border-left: 1px solid var(--mc-border); }
+.mdc-select-bar__btn {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: var(--mdc-radius);
+  background: none;
+  color: inherit;
   font: inherit;
   font-size: 12px;
-  background: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, white);
-  border: none;
-  border-radius: var(--mdc-radius);
-  padding: 4px 10px;
+  line-height: 18px;
+  white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
-.mdc-add-comment-btn:hover {
-  background: var(--vscode-button-hoverBackground, #1177bb);
+.mdc-select-bar__btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(127, 127, 127, 0.18)); }
+.mdc-select-bar__btn:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.mdc-select-bar__btn[aria-pressed="true"] {
+  background: var(--vscode-inputOption-activeBackground, rgba(0, 127, 212, 0.25));
+  color: var(--vscode-inputOption-activeForeground, inherit);
+}
+.mdc-select-bar__btn[data-mark="strong"] { font-weight: 700; }
+.mdc-select-bar__btn[data-mark="emphasis"] { font-style: italic; }
+.mdc-select-bar__btn[data-mark="inlineCode"] { font-family: var(--vscode-editor-font-family, monospace); }
+.mdc-select-bar input {
+  width: 220px;
+  padding: 3px 6px;
+  border: 1px solid var(--vscode-input-border, var(--mc-border));
+  border-radius: var(--mdc-radius);
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+  font-size: 12px;
 }
 
 .mdc-toast {
@@ -862,6 +891,7 @@ button.mdc-banner--jump:hover {
   .mdc-layout--collapsed .mdc-sidebar {
     display: flex;
     transform: translateX(100%);
+    box-shadow: none;
   }
 }
 @media (max-width: 480px) {

@@ -5,11 +5,12 @@ import {
   editorViewOptionsCtx,
   parserCtx,
   prosePluginsCtx,
+  remarkStringifyOptionsCtx,
   rootCtx,
   serializerCtx,
 } from "@milkdown/core";
 import { bulletListSchema, commonmark } from "@milkdown/preset-commonmark";
-import { extendListItemSchemaForTask, gfm } from "@milkdown/preset-gfm";
+import { extendListItemSchemaForTask, gfm, tableCellSchema, tableHeaderSchema } from "@milkdown/preset-gfm";
 import type { Ctx } from "@milkdown/ctx";
 import type { NodeSchema } from "@milkdown/transformer";
 import { listener, listenerCtx } from "@milkdown/plugin-listener";
@@ -55,6 +56,10 @@ import { makeTaskListPlugin } from "./plugins/taskListPlugin";
 import { makeSuggestionHighlightPlugin, SUGGESTION_HIGHLIGHT_KEY } from "./plugins/suggestionHighlightPlugin";
 import { buildSuggestionPopover } from "./plugins/suggestionPopover";
 import { createCommentRail, RAIL_GAP, RAIL_WIDTH } from "./plugins/commentRail";
+import { createSelectionToolbar } from "./plugins/selectionToolbar";
+import { makeCodeHighlightPlugin } from "./plugins/codeHighlight";
+import { makeSlashMenuPlugin } from "./plugins/slashMenu";
+import { makeTableMenuPlugin } from "./plugins/tableMenu";
 import { SuggestionReview } from "./suggestionReview";
 import { isNavKeyContext } from "../webviewShared/diffNav";
 import { makeDiffStripesPlugin, DIFF_STRIPES_KEY, type DiffState } from "./plugins/diffStripesPlugin";
@@ -180,6 +185,7 @@ interface SidecarChangedMessage extends SidebarPush {
 interface AddCommentResultMessage {
   type: "add-comment-result";
   ok: boolean;
+  threadId?: string;
   error?: string;
 }
 
@@ -287,6 +293,8 @@ let editBaseDoc: PmDocNode | null = null;
 let editEpoch = 0;
 /** The open add-comment composer, so a failed add can re-enable it. */
 let addComposer: ComposerHandle | null = null;
+/** Composers whose comment goes on to the agent once it's saved. */
+const askComposers = new WeakSet<ComposerHandle>();
 
 const sidebarState: {
   comments: CommentSummary[];
@@ -727,6 +735,8 @@ async function createEditor(text: string): Promise<Editor> {
         installSourcePositions(ctx);
       }
       installTightLists(ctx);
+      installPlainCells(ctx);
+      ctx.update(remarkStringifyOptionsCtx, (prev) => ({ ...prev, rule: "-" as const }));
       ctx.update(prosePluginsCtx, (prev) =>
         prev.concat([
           makeFlattenCellSelectionPlugin(),
@@ -744,12 +754,13 @@ async function createEditor(text: string): Promise<Editor> {
             readOnly ? (doc, s) => sourceRangesFor(doc, s.proseStart, s.proseEnd, s.anchor.text) : undefined,
           ),
           makeTaskListPlugin(),
+          makeCodeHighlightPlugin(),
           makeLineNumberPlugin(),
           makeClaudeEditPlugin(),
           makeDiffStripesPlugin(() => currentDiff, () => sourceMarkdown),
           // Editing only: Reading's view is never editable, so there's no
           // local undo and no caret for the workbench to hand back.
-          ...(readOnly ? [] : [makeUndoRedoKeyPlugin(), makeEditorFocusPlugin()]),
+          ...(readOnly ? [] : [makeUndoRedoKeyPlugin(), makeEditorFocusPlugin(), makeSlashMenuPlugin(ctx), makeTableMenuPlugin(ctx)]),
         ]),
       );
       ctx.get(listenerCtx).markdownUpdated((_ctx, markdown, prevMarkdown) => {
@@ -884,6 +895,31 @@ function installTightLists(ctx: Ctx): void {
   };
   ctx.update(bulletListSchema.key, (prev) => (c) => wrap(prev(c), () => true));
   ctx.update(extendListItemSchemaForTask.key, (prev) => (c) => wrap(prev(c), (node) => node.attrs.checked == null));
+}
+
+/**
+ * Milkdown writes an empty paragraph as `<br />`, to keep blank lines. In a
+ * table that filled every empty cell of an edited table with one.
+ */
+function installPlainCells(ctx: Ctx): void {
+  for (const schema of [tableCellSchema, tableHeaderSchema]) {
+    ctx.update(schema.key, (prev) => (c) => {
+      const spec = prev(c);
+      const { runner } = spec.toMarkdown;
+      return {
+        ...spec,
+        // A new column says nothing about alignment, as most tables don't.
+        attrs: { ...spec.attrs, alignment: { default: null } },
+        toMarkdown: {
+          ...spec.toMarkdown,
+          runner: (state, node) => {
+            if (node.childCount === 1 && node.firstChild!.content.size === 0) state.openNode("tableCell").closeNode();
+            else runner(state, node);
+          },
+        },
+      };
+    });
+  }
 }
 
 /**
@@ -2233,27 +2269,34 @@ function makeMermaidWidget(src: string, view: EditorView): HTMLElement {
 }
 
 function installAddCommentAffordance(): void {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "mdc-add-comment-btn";
-  button.textContent = "+ Add comment";
-  button.style.display = "none";
-  document.body.appendChild(button);
+  const compose = (ask: boolean): void => {
+    bar.hide();
+    openComposerForCurrentSelection(ask);
+  };
+  const bar = createSelectionToolbar({
+    withEditor: (act) => editor?.action(act),
+    comment: () => compose(false),
+    askAgent: () => compose(true),
+    beforeClick: () => {
+      captureCurrentSelection();
+      updateLastNonEmptySelection();
+    },
+  });
+  document.body.appendChild(bar.el);
 
-  // A mouse drag-selection in the editor is in progress. The button sits just
-  // right of the selection's end — mid-drag, under the pointer. In a read-only
+  // A mouse drag-selection in the editor is in progress. In a read-only
   // view nothing clamps the native selection to the editor (there is no
-  // contenteditable host), so dragging over the button extended the selection
-  // to the button's place in the DOM, after the sidebar; ProseMirror ignores a
+  // contenteditable host), so dragging over the bar extended the selection to
+  // the bar's place in the DOM, after the sidebar; ProseMirror ignores a
   // selection that leaves the editor and keeps the prefix it last saw. So the
-  // button waits for the release.
+  // bar waits for the release.
   let dragging = false;
   document.addEventListener(
     "mousedown",
     (e) => {
       if (e.button !== 0 || !editorContainer?.contains(e.target as Node)) return;
       dragging = true;
-      button.style.display = "none";
+      bar.hide();
     },
     true,
   );
@@ -2263,46 +2306,40 @@ function installAddCommentAffordance(): void {
   document.addEventListener("mouseup", endDrag, true);
   window.addEventListener("blur", endDrag);
 
-  const updateButton = (): void => {
-    if (!editor || !editorContainer) return;
-    if (dragging) {
-      button.style.display = "none";
-      return;
+  const updateBar = (): void => {
+    if (!editor || !editorScrollEl) return;
+    let shown = false;
+    if (!dragging) {
+      editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const sel = view.state.selection;
+        if (sel.empty) return;
+        // A comment is already being written on exactly this selection (the
+        // editor keeps it after the composer takes focus). Selecting something
+        // else brings the bar back, to start a comment there instead.
+        const pending = (PENDING_ANCHOR_KEY.getState(view.state) as DecorationSet | undefined)?.find()[0];
+        if (pending && pending.from === sel.from && pending.to === sel.to) return;
+        try {
+          bar.show(
+            { from: view.coordsAtPos(sel.from), to: view.coordsAtPos(sel.to), pane: editorScrollEl!.getBoundingClientRect() },
+            view.state,
+            { editing: !readOnly, agent: sidebarPush.agentName || "agent" },
+          );
+          shown = true;
+        } catch {
+          /* the selection has no place on screen */
+        }
+      });
     }
-    interface ButtonCoords { top: number; left: number }
-    let coords: ButtonCoords | null = null;
-    editor.action((ctx) => {
-      const view = ctx.get(editorViewCtx);
-      const sel = view.state.selection;
-      if (sel.empty) return;
-      // A comment is already being written on exactly this selection (the
-      // editor keeps it after the composer takes focus): the button would sit
-      // on top of the very text the comment is about. Selecting something
-      // else brings it back, to start a comment there instead.
-      const pending = (PENDING_ANCHOR_KEY.getState(view.state) as DecorationSet | undefined)?.find()[0];
-      if (pending && pending.from === sel.from && pending.to === sel.to) return;
-      try {
-        const c = view.coordsAtPos(sel.to);
-        coords = { top: c.top, left: c.right };
-      } catch {
-        /* ignore */
-      }
-    });
-    const c = coords as ButtonCoords | null;
-    if (c) {
-      button.style.display = "block";
-      button.style.top = `${c.top}px`;
-      button.style.left = `${c.left + 6}px`;
-    } else {
-      button.style.display = "none";
-    }
+    if (!shown) bar.hide();
   };
+  document.addEventListener("scroll", updateBar, true);
 
-  // Refresh the floating button's position and keep lastNonEmptySelection in
+  // Refresh the bar's position and keep lastNonEmptySelection in
   // lock-step with PM's state, on every selection-affecting event.
   const refresh = (): void => {
     updateLastNonEmptySelection();
-    updateButton();
+    updateBar();
   };
   document.addEventListener("selectionchange", () => setTimeout(refresh, 0));
   document.addEventListener("mouseup", () => setTimeout(refresh, 0));
@@ -2311,23 +2348,13 @@ function installAddCommentAffordance(): void {
       setTimeout(refresh, 0);
     }
   });
-  // Belt-and-suspenders for the floating button: a capture-phase pointerdown
+  // Belt-and-suspenders for the bar: a capture-phase pointerdown
   // anywhere snapshots PM's selection before any focus shift or setTimeout-0
-  // refresh can run, closing the race where a fast click on the button beats
+  // refresh can run, closing the race where a fast click on it beats
   // the prior selectionchange's deferred refresh.
   window.addEventListener("pointerdown", () => {
     updateLastNonEmptySelection();
   }, true);
-
-  button.addEventListener("mousedown", (e) => {
-    e.preventDefault();
-    captureCurrentSelection();
-    updateLastNonEmptySelection();
-  });
-  button.addEventListener("click", () => {
-    button.style.display = "none";
-    openComposerForCurrentSelection();
-  });
 }
 
 // Why a read-only selection can't take a comment, keyed by the mapper's reason.
@@ -2338,7 +2365,7 @@ const READ_ONLY_REFUSALS = {
     "This selection doesn't map exactly to the Markdown source, so the comment could land in the wrong place. Select different text.",
 } as const;
 
-function openComposerForCurrentSelection(): void {
+function openComposerForCurrentSelection(ask = false): void {
   if (!editor || !composerEl) return;
   let anchor: import("../types").Anchor | null = null;
   // Read-only mode: the prose span under the selection and the bytes there,
@@ -2426,9 +2453,9 @@ function openComposerForCurrentSelection(): void {
   const preview = displayText.slice(0, 120) + (displayText.length > 120 ? "…" : "");
   composerEl.innerHTML = "";
   const composer = buildComposer({
-    meta: `Commenting on: ${preview}`,
-    placeholder: "Write a comment…",
-    submitLabel: "Save",
+    meta: `${ask ? "Change" : "Commenting on"}: ${preview}`,
+    placeholder: ask ? "What should change?" : "Write a comment…",
+    submitLabel: ask ? "Ask" : "Save",
     cancelLabel: "Cancel",
     rows: 3,
     onSubmit: (body) => {
@@ -2467,6 +2494,7 @@ function openComposerForCurrentSelection(): void {
       placeBesideText();
     },
   });
+  if (ask) askComposers.add(composer);
   composerEl.appendChild(composer.el);
   openThreadCard(null);
 }
@@ -2885,7 +2913,11 @@ window.addEventListener("message", (e: MessageEvent<IncomingMessage>) => {
         // its text).
         setPendingAnchor(null);
       }
-      showToast("Comment added.");
+      if (saving && askComposers.has(saving) && msg.threadId) {
+        postSidebarMessage({ type: "send-to-claude-comment", threadId: msg.threadId, suggest: true });
+      } else {
+        showToast("Comment added.");
+      }
       // Belt-and-suspenders: re-run the anchor highlight once the doc has
       // settled (the sidecar-changed refresh can fire before a save-participant
       // re-seed lands), so a fresh comment's highlight shows immediately.

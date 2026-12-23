@@ -1232,7 +1232,7 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
     document: vscode.TextDocument,
     msg: AddCommentMessage,
     writeDocument: (next: string, opts?: { save?: boolean }) => Promise<boolean>,
-  ): Promise<{ type: "add-comment-result"; ok: boolean; error?: string }> {
+  ): Promise<{ type: "add-comment-result"; ok: boolean; threadId?: string; error?: string }> {
     // No workspace-folder requirement: comments live inside the .md itself and
     // the write is a WorkspaceEdit against this document, which works for any open file.
     const anchor: CollabCommentAnchor = {
@@ -1276,6 +1276,7 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
       this.log.warn("addComment refused", { file: document.uri.fsPath, error: result.error });
       return { type: "add-comment-result", ok: false, error: result.error };
     }
+    const before = document.getText();
     const wrote = await writeDocument(result.source, { save: true });
     if (!wrote) {
       return { type: "add-comment-result", ok: false, error: "Could not write the comment into the document." };
@@ -1283,7 +1284,9 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
     this.log.info(
       `CollabEditor: added comment on ${document.uri.fsPath} (anchor=${JSON.stringify(anchor.text.slice(0, 40))})`,
     );
-    return { type: "add-comment-result", ok: true };
+    const known = new Set(parseInline(before).threads.map((t) => t.id));
+    const threadId = parseInline(result.source).threads.find((t) => !known.has(t.id))?.id;
+    return { type: "add-comment-result", ok: true, threadId };
   }
 
   private async replyComment(
