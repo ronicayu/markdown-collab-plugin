@@ -20,6 +20,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { Logger } from "../logging";
 import { isInsideRoot } from "../pathUtils";
+import { getCliRunner } from "../pr/cli";
 import { claudePending } from "../claudePendingService";
 import { reviewPassPending } from "../reviewPassPendingService";
 import { ConflictError, mutateDocument } from "../collab/documentWriteQueue";
@@ -358,16 +359,17 @@ function extensionVersion(context: vscode.ExtensionContext): string {
   return (context.extension?.packageJSON?.version as string | undefined) ?? "0.0.0";
 }
 
-/** The README recommends ignoring everything under `.markdown-collab/` except
- *  `conventions.md`; this makes that true by construction. */
-const MC_GITIGNORE_BODY = "*\n!conventions.md\n!.gitignore\n";
+/** Ignores itself too, so the folder shows up in git only once there are conventions to commit. */
+const MC_GITIGNORE_BODY = "*\n!conventions.md\n";
+/** Written up to 0.35.63: it left the folder untracked in every repository opened. */
+const MC_GITIGNORE_BODY_BEFORE = "*\n!conventions.md\n!.gitignore\n";
 
 /**
  * `.markdown-collab/`, created fresh if it doesn't exist, refused if it's a
  * symlink (the descriptor and its token must land inside a real, predictable
  * directory, not wherever a symlink happens to point — the same reasoning as the
  * agent-connection config files), and carrying a `.gitignore` that keeps everything
- * but `conventions.md` (and itself) out of version control.
+ * but `conventions.md` out of version control. One somebody committed is left alone.
  */
 export async function ensureMarkdownCollabDir(dir: string): Promise<void> {
   let lst: import("node:fs").Stats | undefined;
@@ -384,10 +386,18 @@ export async function ensureMarkdownCollabDir(dir: string): Promise<void> {
   }
   const gitignore = path.join(dir, ".gitignore");
   if (await refuseSymlink(gitignore)) return;
+  const current = await fsp.readFile(gitignore, "utf8").catch(() => null);
+  if (current !== null && !(current === MC_GITIGNORE_BODY_BEFORE && (await isUntracked(gitignore)))) return;
+  await fsp.writeFile(gitignore, MC_GITIGNORE_BODY, "utf8");
+}
+
+/** True only when git says so; no git, no repository or any other failure is false. */
+async function isUntracked(file: string): Promise<boolean> {
   try {
-    await fsp.access(gitignore);
+    const args = ["-c", "core.fsmonitor=false", "ls-files", "--error-unmatch", "--", path.basename(file)];
+    return (await getCliRunner()("git", args, { cwd: path.dirname(file) })).code === 1;
   } catch {
-    await fsp.writeFile(gitignore, MC_GITIGNORE_BODY, "utf8");
+    return false;
   }
 }
 

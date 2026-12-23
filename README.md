@@ -194,12 +194,7 @@ The <!--mc:a:k7q3p-->quick brown fox<!--mc:/a:k7q3p--> jumps…
 
 The state stays in the file overnight and across sessions — a commit, a branch switch, a colleague opening the file, all fine. Strip it before you commit with **Remove All Review Data**, which clears everything in one step; staging a file that still carries threads reminds you once, in case you meant to run it first.
 
-Under `.markdown-collab/`, the extension writes runtime state for the tool server and, if you create it, your conventions file. Ignore the first, commit the second:
-
-```gitignore
-.markdown-collab/
-!.markdown-collab/conventions.md
-```
+Under `.markdown-collab/`, the extension writes runtime state for the tool server and, if you create it, your conventions file. The folder carries its own `.gitignore`, so git sees only `conventions.md`, which is yours to commit.
 
 ## Troubleshooting
 
