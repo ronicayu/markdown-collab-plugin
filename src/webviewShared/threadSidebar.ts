@@ -219,7 +219,7 @@ export function createThreadSidebar(host: ThreadSidebarHost): ThreadSidebarHandl
   /** Every card the "Collapse all" toggle and its label cover. */
   const collapsibleCards = (state: SidebarState): CollapsibleCard[] => [
     ...state.threads.map((t): CollapsibleCard => ({ kind: "thread", id: t.id, status: t.status })),
-    ...state.suggestions.map((s): CollapsibleCard => ({ kind: "suggestion", id: s.anchorId })),
+    ...state.suggestions.map((s): CollapsibleCard => ({ kind: "suggestion", id: s.anchorId, inDocument: s.anchored })),
   ];
 
   /**
@@ -674,7 +674,7 @@ export function createThreadSidebar(host: ThreadSidebarHost): ThreadSidebarHandl
   }
 
   function renderSuggestion(s: SidebarSuggestion): HTMLElement {
-    const suggestionCard: CollapsibleCard = { kind: "suggestion", id: s.anchorId };
+    const suggestionCard: CollapsibleCard = { kind: "suggestion", id: s.anchorId, inDocument: s.anchored };
     const card = buildSuggestionCard({
       author: s.author,
       timestamp: s.ts,

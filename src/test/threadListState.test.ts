@@ -347,9 +347,9 @@ describe("nextCollapseAllAction", () => {
 describe("collapseKey", () => {
   it("namespaces by kind so a thread id and a suggestion id can't collide", () => {
     expect(collapseKey({ kind: "thread", id: "x1", status: "open" })).toBe("thread:x1");
-    expect(collapseKey({ kind: "suggestion", id: "x1" })).toBe("suggestion:x1");
+    expect(collapseKey({ kind: "suggestion", id: "x1", inDocument: true })).toBe("suggestion:x1");
     expect(collapseKey({ kind: "thread", id: "x1", status: "open" })).not.toBe(
-      collapseKey({ kind: "suggestion", id: "x1" }),
+      collapseKey({ kind: "suggestion", id: "x1", inDocument: true }),
     );
   });
 });
@@ -357,7 +357,7 @@ describe("collapseKey", () => {
 describe("initialCollapsed", () => {
   const openThread: CollapsibleCard = { kind: "thread", id: "t1", status: "open" };
   const resolvedThread: CollapsibleCard = { kind: "thread", id: "t2", status: "resolved" };
-  const suggestion: CollapsibleCard = { kind: "suggestion", id: "s1" };
+  const suggestion: CollapsibleCard = { kind: "suggestion", id: "s1", inDocument: true };
   const noOverrides = new Map<string, boolean>();
 
   it("defaults an open thread to expanded", () => {
@@ -368,8 +368,9 @@ describe("initialCollapsed", () => {
     expect(initialCollapsed(resolvedThread, noOverrides)).toBe(true);
   });
 
-  it("defaults a pending suggestion to expanded", () => {
-    expect(initialCollapsed(suggestion, noOverrides)).toBe(false);
+  it("defaults a suggestion to collapsed only while the document shows it", () => {
+    expect(initialCollapsed(suggestion, noOverrides)).toBe(true);
+    expect(initialCollapsed({ ...suggestion, inDocument: false }, noOverrides)).toBe(false);
   });
 
   it("a manual override wins over a resolved thread's default", () => {
@@ -383,12 +384,12 @@ describe("initialCollapsed", () => {
   });
 
   it("a manual override wins over a suggestion's default", () => {
-    const overrides = new Map([[collapseKey(suggestion), true]]);
-    expect(initialCollapsed(suggestion, overrides)).toBe(true);
+    const overrides = new Map([[collapseKey(suggestion), false]]);
+    expect(initialCollapsed(suggestion, overrides)).toBe(false);
   });
 
   it("an override on one kind doesn't leak onto the same id under the other kind", () => {
-    const overrides = new Map([[collapseKey({ kind: "suggestion", id: "t1" }), true]]);
+    const overrides = new Map([[collapseKey({ kind: "suggestion", id: "t1", inDocument: true }), true]]);
     expect(initialCollapsed(openThread, overrides)).toBe(false);
   });
 });

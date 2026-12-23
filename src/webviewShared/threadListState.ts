@@ -249,7 +249,8 @@ export function nextCollapseAllAction(
  */
 export type CollapsibleCard =
   | { kind: "thread"; id: string; status: "open" | "resolved" }
-  | { kind: "suggestion"; id: string };
+  /** `inDocument`: the document shows it as a tracked change. */
+  | { kind: "suggestion"; id: string; inDocument: boolean };
 
 /**
  * A stable key for a card's persisted collapse override — namespaced by kind
@@ -264,14 +265,15 @@ export function collapseKey(card: CollapsibleCard): string {
  * Whether a card should render collapsed. A manual toggle — recorded in
  * `overrides`, keyed by `collapseKey` — always wins, so it survives whatever
  * the card's own status does next. Short of one: a resolved thread starts
- * collapsed (it's settled; the review pass doesn't need it in the way), and
- * everything else — an open thread, a pending suggestion — starts expanded,
- * since those are exactly the things a review pass still has to look at.
+ * collapsed (it's settled; the review pass doesn't need it in the way), and so
+ * does a suggestion the document already shows as a tracked change. An open
+ * thread, or a suggestion that lost its place in the text, starts expanded:
+ * the card is the only place to read it.
  */
 export function initialCollapsed(card: CollapsibleCard, overrides: ReadonlyMap<string, boolean>): boolean {
   const override = overrides.get(collapseKey(card));
   if (override !== undefined) return override;
-  return card.kind === "thread" && card.status === "resolved";
+  return card.kind === "thread" ? card.status === "resolved" : card.inDocument;
 }
 
 /**

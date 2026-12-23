@@ -137,6 +137,14 @@ export async function expandComments(page: Page): Promise<void> {
   await expect(layout).not.toHaveClass(/mdc-layout--collapsed/);
 }
 
+/** Open a suggestion's card, which starts as one line while the document shows the change. */
+export async function expandSuggestionCard(page: Page): Promise<import("@playwright/test").Locator> {
+  const card = page.locator("#threads-list .mc-suggestion");
+  await card.locator(".mc-suggestion__collapse").click();
+  await expect(card).not.toHaveClass(/collapsed/);
+  return card;
+}
+
 /**
  * Boot the live (Milkdown) editor and push an `init`. Resolves once Milkdown
  * has mounted and reported its post-init content back to the host — the same

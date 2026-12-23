@@ -270,7 +270,7 @@ export async function recordReviewLoop(outDir: string): Promise<RecordedScene> {
     await hold(page, 2000);
 
     // Accept the suggestion — the posted message is what the harness sees.
-    await clickWithCursor(page, page.locator(".mc-suggestion").getByRole("button", { name: "Accept", exact: true }));
+    await clickWithCursor(page, page.locator(".mdc-suggest-pop").getByRole("button", { name: "Accept" }));
     await awaitPosted(page, "accept-suggestion");
     // Then push what the host would produce after applying it: the new text,
     // and the sidecar without the suggestion.

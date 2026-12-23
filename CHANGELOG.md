@@ -13,6 +13,12 @@ the view moves on to the next; `j` / `k` step through them and `Esc` hides the
 buttons. A key never decides a change that is off screen: the first press
 scrolls to it. Nothing about the file format changes.
 
+A suggestion that spans a table, a list or several paragraphs is lined up block
+by block, so only the changed cells, items and words are marked. In the
+comments panel its card is now one line: click it to go to the change.
+
+### Fixed: a comment made right after selecting could land on the previous selection
+
 ### Changed: Chinese, Japanese and Thai suggestions are compared word by word
 
 A one-word change marked the whole clause as replaced.

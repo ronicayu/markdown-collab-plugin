@@ -4,12 +4,14 @@
 // The original and the proposal are Markdown source, while the document holds
 // rendered text. Both sides are rendered and compared as styled words, so
 // `**fast**` → `fast` counts as a change and unchanged words keep their
-// formatting. When the rendered original doesn't match the document's own text
-// (a table, raw HTML, several blocks), the whole passage is struck through and
-// the whole proposal is shown after it.
+// formatting. Passages of several blocks are first lined up block by block
+// (blockChange.ts). When the rendered original doesn't match the document's own
+// text (raw HTML, say), the whole passage is struck through and the whole
+// proposal is shown after it.
 import type { Node as PmNode } from "prosemirror-model";
 import { buildCommentBody, buildInlineMarkdown } from "../../webviewShared/commentUi";
 import { tokenChanges, tokenize } from "../../webviewShared/wordDiff";
+import { blocksOf, changeBlocks, childrenOf, type PlacedNode } from "./blockChange";
 
 export interface Range {
   from: number;
@@ -18,8 +20,8 @@ export interface Range {
 
 export interface TrackedInsertion {
   pos: number;
-  /** Takes its own lines, below the block it replaces. */
-  block: boolean;
+  /** Words in a line, blocks on their own lines, or one more item or row of a list or table. */
+  as: "inline" | "block" | "li" | "tr";
   render(): Node[];
 }
 
@@ -131,7 +133,7 @@ function wordChange(
     if (c.aTo > c.aFrom) out.deletions.push({ from: startOf(c.aFrom), to: endOf(c.aTo) });
     if (c.bTo > c.bFrom) {
       const added = proposed.slice(c.bFrom, c.bTo);
-      out.insertions.push({ pos: endOf(c.aTo), block: false, render: () => renderTokens(added) });
+      out.insertions.push({ pos: endOf(c.aTo), as: "inline", render: () => renderTokens(added) });
     }
   }
   return out;
@@ -150,6 +152,39 @@ function padded(source: string, tokens: StyledToken[] | null): StyledToken[] | n
 function soleTextBlock(rendered: HTMLElement): Element | null {
   const only = rendered.children.length === 1 ? rendered.children[0] : null;
   return only && /^(P|H[1-6])$/.test(only.tagName) ? only : null;
+}
+
+/** One text block, word by word; or, when too little is shared, all of the old text and then all of the new. */
+function textChange(doc: PmNode, range: Range, original: Element, proposed: Element): TrackedChange {
+  const chars = charsOf(doc, range);
+  const before = tokensOf(original);
+  const after = tokensOf(proposed);
+  const change = chars && before && after && wordChange(chars, range.to, before, after);
+  if (change) return change;
+  const added = proposed.textContent?.trim() || proposed.children.length > 0;
+  return {
+    deletions: range.to > range.from ? [range] : [],
+    insertions: added
+      ? [{ pos: range.to, as: "inline", render: () => Array.from(proposed.cloneNode(true).childNodes) }]
+      : [],
+  };
+}
+
+/** The passage lined up block by block, when it is a run of whole blocks at `depth`. */
+function blockwise(doc: PmNode, range: Range, depth: number, original: Element[], proposed: Element[]): TrackedChange | null {
+  const $from = doc.resolve(range.from);
+  const $to = doc.resolve(range.to);
+  if (depth < 1 || depth > $from.depth) return null;
+  if (doc.textBetween($from.start(depth), range.from) || doc.textBetween(range.to, $to.end(depth))) return null;
+  const parent = $to.node(depth - 1);
+  const blocks: PlacedNode[] = childrenOf(parent, $to.start(depth - 1)).slice($from.index(depth - 1), $to.index(depth - 1) + 1);
+  // Some items of a longer list: the source renders to a list of their own.
+  const items = parent.type.name === "bullet_list" || parent.type.name === "ordered_list";
+  if (items && (original.length !== 1 || proposed.length !== 1 || original[0].tagName !== proposed[0].tagName)) return null;
+  const change = items
+    ? changeBlocks(blocks, blocksOf(original[0]), blocksOf(proposed[0]), (r, a, b) => textChange(doc, r, a, b))
+    : changeBlocks(blocks, original, proposed, (r, a, b) => textChange(doc, r, a, b));
+  return change && change.deletions.length + change.insertions.length > 0 ? change : null;
 }
 
 export function trackChange(doc: PmNode, ranges: Range[], original: string, proposed: string): TrackedChange {
@@ -176,7 +211,7 @@ export function trackChange(doc: PmNode, ranges: Range[], original: string, prop
     }
     if (inline || (now?.tagName === "P" && (!was || was.tagName === "P"))) {
       const render = (): Node[] => Array.from((inline ? buildInlineMarkdown(proposed) : now!.cloneNode(true)).childNodes);
-      return { deletions, insertions: [{ pos: to, block: false, render }] };
+      return { deletions, insertions: [{ pos: to, as: "inline", render }] };
     }
   }
 
@@ -185,13 +220,20 @@ export function trackChange(doc: PmNode, ranges: Range[], original: string, prop
   let depth = oneBlock ? $to.depth : Math.min($from.sharedDepth(to) + 1, $to.depth);
   const fillsParent = (): boolean =>
     doc.textBetween($to.start(depth - 1), from) === "" && doc.textBetween(to, $to.end(depth - 1)) === "";
-  while (depth > 1 && ((!oneBlock && $to.node(depth - 1).type.spec.tableRole) || fillsParent())) depth--;
+  const was = Array.from(buildCommentBody(original).children);
+  const now = Array.from(buildCommentBody(proposed).children);
+  for (;;) {
+    const change = blockwise(doc, { from, to }, depth, was, now);
+    if (change) return change;
+    if (depth <= 1 || !((!oneBlock && $to.node(depth - 1).type.spec.tableRole) || fillsParent())) break;
+    depth--;
+  }
   return {
     deletions,
     insertions: [
       {
         pos: depth > 0 ? $to.after(depth) : to,
-        block: true,
+        as: "block",
         render: () => Array.from(buildCommentBody(proposed).childNodes),
       },
     ],

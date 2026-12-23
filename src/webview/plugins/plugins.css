@@ -106,6 +106,7 @@
   /* Not part of the document, so not part of a selection a comment is made on. */
   user-select: none;
 }
+.mdc-suggest-ins:is(li, tr) { white-space: normal; }
 .mdc-suggest-ins--block {
   display: block;
   margin: 0 0 1em;

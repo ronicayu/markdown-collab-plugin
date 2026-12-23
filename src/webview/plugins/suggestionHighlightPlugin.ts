@@ -50,9 +50,9 @@ function locateByText(doc: DocLike, haystack: string, s: SuggestionAnchorLike): 
 }
 
 function insertionDom(id: string, insertion: TrackedInsertion, current: boolean): HTMLElement {
-  const el = document.createElement("ins");
-  el.className = "mdc-suggest-ins";
-  el.classList.toggle("mdc-suggest-ins--block", insertion.block);
+  const { as } = insertion;
+  const el = document.createElement(as === "li" || as === "tr" ? as : "ins");
+  el.className = `mdc-suggest-ins mdc-suggest-ins--${as}`;
   el.classList.toggle("mdc-suggest--current", current);
   el.dataset.suggestionId = id;
   el.contentEditable = "false";
@@ -96,7 +96,7 @@ function buildSuggestionDecorations(
           side: 1,
           marks: [],
           ignoreSelection: true,
-          key: `${id}:${i}:${current}:${insertion.block}:${s.proposed}`,
+          key: `${id}:${i}:${current}:${insertion.as}:${s.proposed}`,
         }),
       );
     });

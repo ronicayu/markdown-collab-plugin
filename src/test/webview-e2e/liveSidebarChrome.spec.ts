@@ -9,7 +9,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { parse, rejectSuggestion, replaceThread } from "../../inlineComments/format";
-import { awaitPosted, bootLiveEditor, clearPosted, posted, pushToWebview } from "./harness";
+import { awaitPosted, bootLiveEditor, clearPosted, posted, pushToWebview, expandSuggestionCard } from "./harness";
 import { liveInit, liveSidecar, reviewFixture } from "./fixtures";
 
 const RESOLVED_TS = "2026-07-02T09:00:00.000Z";
@@ -444,7 +444,7 @@ test.describe("card actions (phase 2)", () => {
   }) => {
     const fixture = reviewFixture();
     await bootLiveEditor(page, { ...liveInit(fixture.source), readOnly: true });
-    const card = page.locator("#threads-list .mc-suggestion");
+    const card = await expandSuggestionCard(page);
     const chevron = card.locator(".mc-suggestion__collapse");
     const [metaBox, chevronBox, cardBox] = await Promise.all([
       card.locator(".mc-card__meta").boundingBox(),

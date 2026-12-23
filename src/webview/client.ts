@@ -471,10 +471,20 @@ function sourceIndexFor(doc: unknown): SourceIndex {
 let pendingSelection: { from: number; to: number } | null = null;
 let lastNonEmptySelection: { from: number; to: number } | null = null;
 
+/**
+ * ProseMirror learns of a native selection from `selectionchange`, which the
+ * browser sends a moment later. Read it now, or a comment made right after
+ * selecting goes on the text that was selected before.
+ */
+function readNativeSelection(view: EditorView): void {
+  (view as unknown as { domObserver?: { flush?(): void } }).domObserver?.flush?.();
+}
+
 function captureCurrentSelection(): void {
   if (!editor) return;
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
+    readNativeSelection(view);
     const sel = view.state.selection;
     if (!sel.empty) pendingSelection = { from: sel.from, to: sel.to };
   });
@@ -484,6 +494,7 @@ function updateLastNonEmptySelection(): void {
   if (!editor) return;
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
+    readNativeSelection(view);
     const sel = view.state.selection;
     if (!sel.empty) lastNonEmptySelection = { from: sel.from, to: sel.to };
   });
@@ -2257,6 +2268,7 @@ function openComposerForCurrentSelection(): void {
   let selected: { from: number; to: number } | null = null;
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
+    readNativeSelection(view);
     const live = view.state.selection;
     let selFrom: number;
     let selTo: number;

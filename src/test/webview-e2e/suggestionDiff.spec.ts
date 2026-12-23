@@ -6,7 +6,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { addSuggestion } from "../../inlineComments/format";
-import { bootLiveEditor } from "./harness";
+import { bootLiveEditor, expandSuggestionCard } from "./harness";
 import { liveInit } from "./fixtures";
 
 const TS = "2026-07-01T11:30:00.000Z";
@@ -21,6 +21,7 @@ function docWithSuggestion(original: string, proposed: string): string {
 async function bootWithSuggestion(page: Page, original: string, proposed: string): Promise<void> {
   const source = docWithSuggestion(original, proposed);
   await bootLiveEditor(page, liveInit(source));
+  await expandSuggestionCard(page);
 }
 
 const ORIGINAL = "The parser handles nested lists correctly.";
