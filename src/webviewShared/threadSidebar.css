@@ -426,9 +426,7 @@
 
 /* Suggestion cards fold the same way thread cards do (round-8 P1): a one-line
    gist replaces the full meta row (the chevron stays at the row's right
-   end), the diff and note hide, and
-   Accept/Reject — appended after them, untouched — stay visible, so a
-   collapsed suggestion is still a one-click Accept. */
+   end), and the diff, note and buttons hide: the document shows all three. */
 :where(.mc-thread-sidebar) .mc-suggestion__head {
   display: flex;
   align-items: flex-start;
@@ -441,12 +439,16 @@
   align-self: center;
   font-size: 12px;
   color: var(--fg);
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 :where(.mc-thread-sidebar) .mc-suggestion.collapsed .mc-suggestion__head > .mc-card__meta { display: none; }
 :where(.mc-thread-sidebar) .mc-suggestion.collapsed .mc-suggestion__summary { display: block; }
 :where(.mc-thread-sidebar) .mc-suggestion.collapsed > .mc-suggestion__diffwrap,
-:where(.mc-thread-sidebar) .mc-suggestion.collapsed > .mc-suggestion__note {
+:where(.mc-thread-sidebar) .mc-suggestion.collapsed > .mc-suggestion__note,
+:where(.mc-thread-sidebar) .mc-suggestion.collapsed > .mc-card__actions {
   display: none;
 }
 

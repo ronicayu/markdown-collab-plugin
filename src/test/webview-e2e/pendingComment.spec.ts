@@ -16,6 +16,10 @@ const TS = "2026-07-01T10:00:00.000Z";
 
 /** Select `target` in the editor, as a drag would. */
 async function select(page: Page, target: string): Promise<void> {
+  await page.locator(".milkdown .ProseMirror").focus();
+  // ProseMirror puts its own selection back 20 ms after focus arrives, over one
+  // set in the meantime.
+  await page.waitForTimeout(40);
   await page.evaluate((t) => {
     const root = document.querySelector<HTMLElement>(".milkdown .ProseMirror")!;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -25,7 +29,6 @@ async function select(page: Page, target: string): Promise<void> {
       const r = document.createRange();
       r.setStart(n, i);
       r.setEnd(n, i + t.length);
-      root.focus();
       const sel = window.getSelection()!;
       sel.removeAllRanges();
       sel.addRange(r);

@@ -92,6 +92,18 @@ export function diffWords(original: string, proposed: string): DiffOp[] {
   return diffTokens(tokenize(original), tokenize(proposed));
 }
 
+/** `diffTokens`, as the length of each run instead of its joined text. */
+export function diffRuns(a: string[], b: string[]): Array<{ kind: DiffOp["kind"]; count: number }> {
+  // One character per distinct entry, so an op's length is its entry count.
+  const codes = new Map<string, string>();
+  const code = (t: string): string => {
+    let c = codes.get(t);
+    if (c === undefined) codes.set(t, (c = String.fromCharCode(codes.size + 1)));
+    return c;
+  };
+  return diffTokens(a.map(code), b.map(code)).map((op) => ({ kind: op.kind, count: op.text.length }));
+}
+
 /** One replaced run: tokens `[aFrom, aTo)` of the original give way to `[bFrom, bTo)` of the proposal. */
 export interface TokenChange {
   aFrom: number;
@@ -110,19 +122,12 @@ export interface TokenChange {
  */
 export function tokenChanges(a: string[], b: string[]): TokenChange[] | null {
   if (a.length > MAX_DIFF_TOKENS || b.length > MAX_DIFF_TOKENS) return null;
-  // One character per distinct token, so an op's length is its token count.
-  const codes = new Map<string, string>();
-  const code = (t: string): string => {
-    let c = codes.get(t);
-    if (c === undefined) codes.set(t, (c = String.fromCharCode(codes.size + 1)));
-    return c;
-  };
   const changes: TokenChange[] = [];
   let i = 0;
   let j = 0;
   let kept = 0;
-  for (const op of diffTokens(a.map(code), b.map(code))) {
-    const n = op.text.length;
+  for (const op of diffRuns(a, b)) {
+    const n = op.count;
     if (op.kind === "equal") {
       kept += countMeaningful(a.slice(i, i + n));
       i += n;
@@ -206,22 +211,16 @@ export function suggestionGist(original: string, proposed: string): string {
   if (isBulkRewrite(original, proposed)) {
     return `rewrites the passage (${original.length} → ${proposed.length} chars)`;
   }
-  const ops = diffWords(original, proposed);
-  const removed = gistQuote(
-    ops
-      .filter((o) => o.kind === "del")
-      .map((o) => o.text)
-      .join(""),
-  );
-  const added = gistQuote(
-    ops
-      .filter((o) => o.kind === "ins")
-      .map((o) => o.text)
-      .join(""),
-  );
-  if (removed && added) return `"${removed}" → "${added}"`;
-  if (added) return `adds "${added}"`;
-  if (removed) return `removes "${removed}"`;
+  const [was, now] = [tokenize(original), tokenize(proposed)];
+  const [first, ...rest] = tokenChanges(was, now) ?? [];
+  if (first) {
+    const removed = gistQuote(was.slice(first.aFrom, first.aTo).join(""));
+    const added = gistQuote(now.slice(first.bFrom, first.bTo).join(""));
+    const more = rest.length ? ` (+${rest.length} more)` : "";
+    if (removed && added) return `"${removed}" → "${added}"${more}`;
+    if (added) return `adds "${added}"${more}`;
+    if (removed) return `removes "${removed}"${more}`;
+  }
   // Defensive: a real suggestion never proposes identical text, but an empty
   // gist reading as empty space would be worse than saying so plainly.
   return "no change";

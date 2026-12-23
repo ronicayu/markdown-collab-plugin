@@ -13,6 +13,36 @@ the view moves on to the next; `j` / `k` step through them and `Esc` hides the
 buttons. A key never decides a change that is off screen: the first press
 scrolls to it. Nothing about the file format changes.
 
+A suggestion that spans a table, a list or several paragraphs is lined up block
+by block, so only the changed cells, items and words are marked. In the
+comments panel its card is now one line: click it to go to the change.
+
+### Added: comments show beside the text
+
+While the comments panel is hidden, each open thread has a short card in the
+margin, level with its text. Click it, or the highlighted text, to read the
+thread, reply, resolve it or send it to your agent. In a narrow pane only the
+thread you open shows, just under its text. New comments are written there too,
+so commenting no longer opens the panel. A thread that has lost its place in
+the document still opens it. With the panel open, nothing changes.
+
+### Added: a toolbar over the selection
+
+Selecting text offers **Comment** and **Ask agent**: say what should change, and
+the request goes to your agent, whose answer comes back as a suggestion.
+In Editing it also has bold, italic, code and link.
+
+### Added: `/` menu, table commands and colored code
+
+In Editing, `/` on an empty line inserts a heading, list, task list, quote,
+code block, table or divider. The **Table** button over the table you are in
+adds, deletes and aligns rows and columns. Fenced code is colored with your
+theme's colors, in Reading and Editing.
+
+### Fixed: editing a table wrote `<br />` into its empty cells
+
+### Fixed: a comment made right after selecting could land on the previous selection
+
 ### Changed: Chinese, Japanese and Thai suggestions are compared word by word
 
 A one-word change marked the whole clause as replaced.

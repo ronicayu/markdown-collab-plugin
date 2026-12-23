@@ -362,13 +362,11 @@ export function buildSuggestionCard(opts: SuggestionCardOptions): HTMLElement {
       },
     });
     headRow.appendChild(chevron);
-    // While collapsed the header is effectively the whole card, so clicking
-    // anywhere in it (the chevron handles its own click) expands. Expanded, a
-    // click here is left to bubble to the card's own `onClick` (reveal in the
-    // document) instead: folding the card back up from under someone reading it
-    // would be a bad surprise for a plain click.
+    // A click on the row goes to the change in the document (the card's own
+    // `onClick`); the chevron expands. With no place in the document to go to,
+    // a click on a collapsed row expands it.
     headRow.addEventListener("click", (e) => {
-      if (!card.classList.contains("collapsed")) return;
+      if (opts.onClick || !card.classList.contains("collapsed")) return;
       e.stopPropagation();
       opts.onToggleCollapse!();
     });

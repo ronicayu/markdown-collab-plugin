@@ -16,8 +16,7 @@ import {
   clearPosted,
   getState,
   posted,
-  pushToWebview,
-} from "./harness";
+  pushToWebview, expandSuggestionCard } from "./harness";
 import { editAnchoredText, liveInit, liveSidecar, replyTo, reviewFixture, twoSuggestions } from "./fixtures";
 
 const fixture = reviewFixture();
@@ -37,7 +36,7 @@ test.describe("with the review fixture", () => {
 
   test("renders both threads and the pending suggestion with its word diff", async ({ page }) => {
     await expect(page.locator(".thread-card")).toHaveCount(2);
-    await expect(page.locator("#threads-list .mc-suggestion")).toHaveCount(1);
+    await expandSuggestionCard(page);
     const sentence = page.locator(".mc-suggestion .mc-suggestion__sentence");
     await expect(sentence).toBeVisible();
     await expect(sentence.locator("del")).toHaveText("notes");
@@ -394,44 +393,29 @@ test.describe("with the review fixture", () => {
     await expect(page.locator(`.thread-card[data-thread="${fixture.openThreadId}"]`)).toHaveClass(/collapsed/);
   });
 
-  test("the pending suggestion starts expanded; collapsing it swaps the meta row for a one-line gist", async ({
-    page,
-  }) => {
+  test("the pending suggestion starts as a one-line gist; its chevron opens the diff and buttons", async ({ page }) => {
     const card = page.locator("#threads-list .mc-suggestion");
     const chevron = card.locator(".mc-suggestion__collapse");
     const chevronRotation = () => chevron.locator("svg").evaluate((el) => getComputedStyle(el).transform);
-    await expect(card).not.toHaveClass(/collapsed/);
-    await expect(chevron).toHaveAttribute("aria-expanded", "true");
-    expect(await chevronRotation()).toBe("none");
-
-    await chevron.click();
     await expect(card).toHaveClass(/collapsed/);
     await expect(chevron).toHaveAttribute("aria-expanded", "false");
-    // The chevron is one SVG that CSS rotates off `aria-expanded` now, rather
-    // than swapping ▾/▸ glyphs — the rotation itself is the thing to prove.
+    // The chevron is one SVG that CSS rotates off `aria-expanded`.
     expect(await chevronRotation()).not.toBe("none");
     await expect(card.locator(".mc-suggestion__summary")).toHaveText('Suggestion · Claude · "notes" → "highlights"');
     await expect(card.locator(".mc-suggestion__diffwrap")).toBeHidden();
+    await expect(card.getByRole("button", { name: "Accept", exact: true })).toBeHidden();
 
     await chevron.click();
     await expect(card).not.toHaveClass(/collapsed/);
     await expect(card.locator(".mc-suggestion__diffwrap")).toBeVisible();
   });
 
-  test("Accept and Reject stay visible and clickable on a collapsed suggestion", async ({ page }) => {
-    const card = page.locator("#threads-list .mc-suggestion");
-    await card.locator(".mc-suggestion__collapse").click();
-    await expect(card).toHaveClass(/collapsed/);
-    const accept = card.getByRole("button", { name: "Accept", exact: true });
-    const reject = card.getByRole("button", { name: "Reject", exact: true });
-    await expect(accept).toBeVisible();
-    await expect(reject).toBeVisible();
-
-    await accept.click();
-    expect(await awaitPosted(page, "accept-suggestion")).toEqual({
-      type: "accept-suggestion",
-      anchorId: fixture.suggestionId,
-    });
+  test("clicking a suggestion's one-line card goes to the change in the document", async ({ page }) => {
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".mdc-suggest-pop")).toBeHidden();
+    await page.locator("#threads-list .mc-suggestion__summary").click();
+    await expect(page.locator(".mdc-suggest-pop")).toBeVisible();
+    await expect(page.locator("#threads-list .mc-suggestion")).toHaveClass(/collapsed/);
   });
 
   test("clicking a card makes it current and pulses its highlight in the document", async ({ page }) => {

@@ -9,7 +9,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { parse, rejectSuggestion, replaceThread } from "../../inlineComments/format";
-import { awaitPosted, bootLiveEditor, clearPosted, posted, pushToWebview } from "./harness";
+import { awaitPosted, bootLiveEditor, clearPosted, posted, pushToWebview, expandSuggestionCard } from "./harness";
 import { liveInit, liveSidecar, reviewFixture } from "./fixtures";
 
 const RESOLVED_TS = "2026-07-02T09:00:00.000Z";
@@ -164,9 +164,9 @@ test.describe("comments toggle", () => {
   });
 });
 
-test.describe("starting a comment opens the collapsed sidebar at once", () => {
+test.describe("starting a comment leaves the sidebar collapsed", () => {
   // `code` can't take a comment in Reading mode, so anchoring fails with a
-  // toast — the sidebar opens anyway, the moment the comment is asked for.
+  // toast.
   const DOC = "# Notes\n\nThe parser handles nested lists correctly.\n\nCall `parseList` for each item.\n";
 
   /** Select `target` in the editor, as a drag would. */
@@ -190,7 +190,7 @@ test.describe("starting a comment opens the collapsed sidebar at once", () => {
     }, target);
   }
 
-  test("the floating Comment button expands the sidebar and opens the composer", async ({ page }) => {
+  test("the floating Comment button opens the composer beside the text", async ({ page }) => {
     await bootLiveEditor(page, { ...liveInit(DOC), readOnly: false }, { comments: "collapsed" });
     const layout = page.locator(".mdc-layout");
     await expect(layout).toHaveClass(/mdc-layout--collapsed/);
@@ -198,11 +198,11 @@ test.describe("starting a comment opens the collapsed sidebar at once", () => {
     const add = page.locator(".mdc-add-comment-btn");
     await expect(add).toBeVisible();
     await add.click();
-    await expect(layout).not.toHaveClass(/mdc-layout--collapsed/);
-    await expect(page.locator(".mdc-composer-slot .mc-composer")).toBeVisible();
+    await expect(layout).toHaveClass(/mdc-layout--collapsed/);
+    await expect(page.locator(".mdc-rail__composer .mc-composer")).toBeVisible();
   });
 
-  test("the floating Comment button expands the sidebar even when the selection can't be anchored", async ({
+  test("the floating Comment button says why when the selection can't be anchored", async ({
     page,
   }) => {
     await bootLiveEditor(page, { ...liveInit(DOC), readOnly: true }, { comments: "collapsed" });
@@ -213,17 +213,17 @@ test.describe("starting a comment opens the collapsed sidebar at once", () => {
     await expect(add).toBeVisible();
     await add.click();
     await expect(page.locator(".mdc-toast")).toContainText("can't be anchored inside code");
-    await expect(layout).not.toHaveClass(/mdc-layout--collapsed/);
+    await expect(layout).toHaveClass(/mdc-layout--collapsed/);
   });
 
-  test("Cmd/Ctrl+Shift+M expands the sidebar even when the selection can't be anchored", async ({ page }) => {
+  test("Cmd/Ctrl+Shift+M says why when the selection can't be anchored", async ({ page }) => {
     await bootLiveEditor(page, { ...liveInit(DOC), readOnly: true }, { comments: "collapsed" });
     const layout = page.locator(".mdc-layout");
     await expect(layout).toHaveClass(/mdc-layout--collapsed/);
     await select(page, "parseList");
     await page.keyboard.press("Control+Shift+M");
     await expect(page.locator(".mdc-toast")).toContainText("can't be anchored inside code");
-    await expect(layout).not.toHaveClass(/mdc-layout--collapsed/);
+    await expect(layout).toHaveClass(/mdc-layout--collapsed/);
   });
 });
 
@@ -444,7 +444,7 @@ test.describe("card actions (phase 2)", () => {
   }) => {
     const fixture = reviewFixture();
     await bootLiveEditor(page, { ...liveInit(fixture.source), readOnly: true });
-    const card = page.locator("#threads-list .mc-suggestion");
+    const card = await expandSuggestionCard(page);
     const chevron = card.locator(".mc-suggestion__collapse");
     const [metaBox, chevronBox, cardBox] = await Promise.all([
       card.locator(".mc-card__meta").boundingBox(),

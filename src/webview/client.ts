@@ -5,11 +5,12 @@ import {
   editorViewOptionsCtx,
   parserCtx,
   prosePluginsCtx,
+  remarkStringifyOptionsCtx,
   rootCtx,
   serializerCtx,
 } from "@milkdown/core";
 import { bulletListSchema, commonmark } from "@milkdown/preset-commonmark";
-import { extendListItemSchemaForTask, gfm } from "@milkdown/preset-gfm";
+import { extendListItemSchemaForTask, gfm, tableCellSchema, tableHeaderSchema } from "@milkdown/preset-gfm";
 import type { Ctx } from "@milkdown/ctx";
 import type { NodeSchema } from "@milkdown/transformer";
 import { listener, listenerCtx } from "@milkdown/plugin-listener";
@@ -54,6 +55,11 @@ import { makePlantumlPlugin, setPlantumlConfig, type PlantumlConfig } from "./pl
 import { makeTaskListPlugin } from "./plugins/taskListPlugin";
 import { makeSuggestionHighlightPlugin, SUGGESTION_HIGHLIGHT_KEY } from "./plugins/suggestionHighlightPlugin";
 import { buildSuggestionPopover } from "./plugins/suggestionPopover";
+import { createCommentRail, RAIL_GAP, RAIL_WIDTH } from "./plugins/commentRail";
+import { createSelectionToolbar } from "./plugins/selectionToolbar";
+import { makeCodeHighlightPlugin } from "./plugins/codeHighlight";
+import { makeSlashMenuPlugin } from "./plugins/slashMenu";
+import { makeTableMenuPlugin } from "./plugins/tableMenu";
 import { SuggestionReview } from "./suggestionReview";
 import { isNavKeyContext } from "../webviewShared/diffNav";
 import { makeDiffStripesPlugin, DIFF_STRIPES_KEY, type DiffState } from "./plugins/diffStripesPlugin";
@@ -179,6 +185,7 @@ interface SidecarChangedMessage extends SidebarPush {
 interface AddCommentResultMessage {
   type: "add-comment-result";
   ok: boolean;
+  threadId?: string;
   error?: string;
 }
 
@@ -286,6 +293,8 @@ let editBaseDoc: PmDocNode | null = null;
 let editEpoch = 0;
 /** The open add-comment composer, so a failed add can re-enable it. */
 let addComposer: ComposerHandle | null = null;
+/** Composers whose comment goes on to the agent once it's saved. */
+const askComposers = new WeakSet<ComposerHandle>();
 
 const sidebarState: {
   comments: CommentSummary[];
@@ -352,16 +361,62 @@ function suggestionMarks(anchorId: string): HTMLElement[] {
   );
 }
 
-function placeSuggestionPopover(): void {
+/** Everything that floats beside the text: the suggestion's buttons, then the comments around them. */
+function placeBesideText(): void {
   const column = editorContainer?.querySelector<HTMLElement>(".ProseMirror");
-  if (column) suggestionPopover.place(review.current ? suggestionMarks(review.current) : [], column);
+  if (!column || !editorScrollEl) return;
+  const rail = sidebarState.collapsed;
+  const hasCards = rail && sidebarPush.threads.some((t) => t.anchor && (t.status === "open" || t.id === commentRail.openId));
+  editorScrollEl.classList.toggle("mdc-editor-scroll--rail", hasCards);
+  const box = column.getBoundingClientRect();
+  const style = getComputedStyle(column);
+  const left = box.left + parseFloat(style.paddingLeft);
+  const right = box.right - parseFloat(style.paddingRight);
+  const paneRight = editorScrollEl.getBoundingClientRect().left + editorScrollEl.clientWidth;
+  const inMargin = paneRight - right >= RAIL_WIDTH + 2 * RAIL_GAP;
+  editorScrollEl.classList.toggle("mdc-editor-scroll--rail-margin", hasCards && inMargin);
+  suggestionPopover.place(review.current ? suggestionMarks(review.current) : [], column);
+  if (!rail) return;
+  commentRail.place({
+    pane: editorScrollEl,
+    column: new DOMRect(left, box.top, right - left, box.height),
+    inMargin,
+    rectsOf: (id) => rectsIn(`[data-comment-id="${cssEscape(id)}"]`),
+    composerRects: () => rectsIn(".mdc-anchor-pending"),
+    suggestion: suggestionPopover.el.classList.contains("mdc-suggest-pop--margin") ? suggestionPopover.el : null,
+  });
+}
+
+function rectsIn(selector: string): DOMRect[] {
+  return Array.from(editorContainer?.querySelectorAll<HTMLElement>(selector) ?? []).flatMap((m) =>
+    Array.from(m.getClientRects()),
+  );
+}
+
+const currentThreadStyle = new CSSStyleSheet();
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, currentThreadStyle];
+
+/** Open a thread's card beside its text (`null` closes the open one). */
+function openThreadCard(threadId: string | null): void {
+  commentRail.open(threadId);
+  currentThreadStyle.replaceSync(
+    threadId
+      ? `.mdc-anchor-highlight[data-comment-id="${cssEscape(threadId)}"] { box-shadow: 0 2px 0 var(--vscode-focusBorder, #007fd4); }`
+      : "",
+  );
+  placeBesideText();
+}
+
+function renderRail(): void {
+  commentRail.render(sidebarState.collapsed ? sidebarPush : null);
+  placeBesideText();
 }
 
 /** Redraw the tracked changes and move the buttons to the current one. */
 function showCurrentSuggestion(): void {
   forceSuggestionHighlightRefresh();
   suggestionPopover.show(sidebarState.suggestions.find((s) => s.anchorId === review.current) ?? null);
-  placeSuggestionPopover();
+  placeBesideText();
 }
 
 let suggestionScrollAt = 0;
@@ -390,7 +445,9 @@ function currentSuggestionInView(): boolean {
 
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !isNavKeyContext(e.target)) return;
-  if (e.key === "j" || e.key === "k") {
+  if (e.key === "Escape" && commentRail.openId) {
+    openThreadCard(null);
+  } else if (e.key === "j" || e.key === "k") {
     if (!review.step(e.key === "j" ? 1 : -1)) return;
     showCurrentSuggestion();
     scrollToCurrentSuggestion();
@@ -420,12 +477,38 @@ const threadSidebar = createThreadSidebar({
   },
   revealInDocument: (threadId) => {
     const comment = sidebarState.comments.find((c) => c.id === threadId);
-    if (comment) jumpToAnchor(comment);
+    if (!comment) return;
+    if (sidebarState.collapsed) openThreadCard(threadId);
+    jumpToAnchor(comment);
+  },
+  replyInDocument: (threadId) => {
+    if (!sidebarState.collapsed || !sidebarPush.threads.find((t) => t.id === threadId)?.anchor) return false;
+    openThreadCard(threadId);
+    commentRail.focusReply();
+    return true;
   },
   revealSuggestionInDocument: (anchorId) => {
     selectSuggestion(anchorId);
     scrollToCurrentSuggestion();
   },
+});
+
+const commentRail = createCommentRail({
+  post: postSidebarMessage,
+  onOpen: (threadId) => {
+    if (threadId) showThread(threadId);
+    else openThreadCard(null);
+  },
+  openPanel: (threadId) => {
+    expandSidebar();
+    threadSidebar.revealThread(threadId);
+  },
+});
+
+document.addEventListener("pointerdown", (e) => {
+  const target = e.target as Element | null;
+  if (!commentRail.openId || !target?.closest) return;
+  if (!commentRail.el.contains(target) && !target.closest("[data-comment-id], .mdc-toast")) openThreadCard(null);
 });
 
 let sidebarEl: HTMLElement | null = null;
@@ -471,10 +554,20 @@ function sourceIndexFor(doc: unknown): SourceIndex {
 let pendingSelection: { from: number; to: number } | null = null;
 let lastNonEmptySelection: { from: number; to: number } | null = null;
 
+/**
+ * ProseMirror learns of a native selection from `selectionchange`, which the
+ * browser sends a moment later. Read it now, or a comment made right after
+ * selecting goes on the text that was selected before.
+ */
+function readNativeSelection(view: EditorView): void {
+  (view as unknown as { domObserver?: { flush?(): void } }).domObserver?.flush?.();
+}
+
 function captureCurrentSelection(): void {
   if (!editor) return;
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
+    readNativeSelection(view);
     const sel = view.state.selection;
     if (!sel.empty) pendingSelection = { from: sel.from, to: sel.to };
   });
@@ -484,6 +577,7 @@ function updateLastNonEmptySelection(): void {
   if (!editor) return;
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
+    readNativeSelection(view);
     const sel = view.state.selection;
     if (!sel.empty) lastNonEmptySelection = { from: sel.from, to: sel.to };
   });
@@ -641,6 +735,8 @@ async function createEditor(text: string): Promise<Editor> {
         installSourcePositions(ctx);
       }
       installTightLists(ctx);
+      installPlainCells(ctx);
+      ctx.update(remarkStringifyOptionsCtx, (prev) => ({ ...prev, rule: "-" as const }));
       ctx.update(prosePluginsCtx, (prev) =>
         prev.concat([
           makeFlattenCellSelectionPlugin(),
@@ -658,12 +754,13 @@ async function createEditor(text: string): Promise<Editor> {
             readOnly ? (doc, s) => sourceRangesFor(doc, s.proseStart, s.proseEnd, s.anchor.text) : undefined,
           ),
           makeTaskListPlugin(),
+          makeCodeHighlightPlugin(),
           makeLineNumberPlugin(),
           makeClaudeEditPlugin(),
           makeDiffStripesPlugin(() => currentDiff, () => sourceMarkdown),
           // Editing only: Reading's view is never editable, so there's no
           // local undo and no caret for the workbench to hand back.
-          ...(readOnly ? [] : [makeUndoRedoKeyPlugin(), makeEditorFocusPlugin()]),
+          ...(readOnly ? [] : [makeUndoRedoKeyPlugin(), makeEditorFocusPlugin(), makeSlashMenuPlugin(ctx), makeTableMenuPlugin(ctx)]),
         ]),
       );
       ctx.get(listenerCtx).markdownUpdated((_ctx, markdown, prevMarkdown) => {
@@ -798,6 +895,31 @@ function installTightLists(ctx: Ctx): void {
   };
   ctx.update(bulletListSchema.key, (prev) => (c) => wrap(prev(c), () => true));
   ctx.update(extendListItemSchemaForTask.key, (prev) => (c) => wrap(prev(c), (node) => node.attrs.checked == null));
+}
+
+/**
+ * Milkdown writes an empty paragraph as `<br />`, to keep blank lines. In a
+ * table that filled every empty cell of an edited table with one.
+ */
+function installPlainCells(ctx: Ctx): void {
+  for (const schema of [tableCellSchema, tableHeaderSchema]) {
+    ctx.update(schema.key, (prev) => (c) => {
+      const spec = prev(c);
+      const { runner } = spec.toMarkdown;
+      return {
+        ...spec,
+        // A new column says nothing about alignment, as most tables don't.
+        attrs: { ...spec.attrs, alignment: { default: null } },
+        toMarkdown: {
+          ...spec.toMarkdown,
+          runner: (state, node) => {
+            if (node.childCount === 1 && node.firstChild!.content.size === 0) state.openNode("tableCell").closeNode();
+            else runner(state, node);
+          },
+        },
+      };
+    });
+  }
 }
 
 /**
@@ -985,7 +1107,8 @@ function buildLayout(): void {
   editorContainer.className = "mdc-editor-root";
   editorScroll.appendChild(editorContainer);
   editorScroll.appendChild(suggestionPopover.el);
-  const reflow = new ResizeObserver(placeSuggestionPopover);
+  editorScroll.appendChild(commentRail.el);
+  const reflow = new ResizeObserver(placeBesideText);
   reflow.observe(editorScroll);
   reflow.observe(editorContainer);
 
@@ -1059,22 +1182,37 @@ function buildCommentsToggle(): HTMLButtonElement {
   btn.addEventListener("click", () => {
     sidebarState.collapsed = !sidebarState.collapsed;
     syncCollapsedClass();
+    renderRail();
   });
   commentsToggleBtn = btn;
   return btn;
 }
 
-/** Anything that puts content in the sidebar — a revealed card, the new-comment composer — opens it first. */
+/** For what only the panel can show, such as a thread that has lost its place in the document. */
 function expandSidebar(): void {
   if (!sidebarState.collapsed) return;
   sidebarState.collapsed = false;
   syncCollapsedClass();
+  renderRail();
+}
+
+/** A comment being written moves with the panel: beside its text while the panel is hidden, else in it. */
+function moveComposer(): void {
+  const to = sidebarState.collapsed
+    ? commentRail.composerHost
+    : (sidebarEl?.querySelector<HTMLElement>(".mdc-composer-slot") ?? null);
+  if (!to || to === composerEl) return;
+  const focused = composerEl?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+  if (composerEl) to.replaceChildren(...composerEl.childNodes);
+  composerEl = to;
+  focused?.focus();
 }
 
 function syncCollapsedClass(): void {
   if (!layoutEl) return;
   const collapsed = sidebarState.collapsed;
   layoutEl.classList.toggle("mdc-layout--collapsed", collapsed);
+  moveComposer();
   if (commentsToggleBtn) {
     const label = collapsed ? "Show comments" : "Hide comments";
     commentsToggleBtn.setAttribute("aria-label", label);
@@ -1103,6 +1241,7 @@ function renderSidebar(): void {
   if (threadSidebar.el.parentElement !== sidebarEl) mountSidebar(sidebarEl);
   updateDocToolbarMode(readOnly);
   threadSidebar.render({ ...sidebarPush, readOnly });
+  renderRail();
 }
 
 function mountSidebar(host: HTMLElement): void {
@@ -1115,7 +1254,7 @@ function mountSidebar(host: HTMLElement): void {
   // SHELL); prepend so the order reads "+ Add comment" then "…".
   threadSidebar.titleActionsEl.prepend(buildAddCommentButton());
   host.replaceChildren(banner, threadSidebar.el);
-  composerEl = composerSlot;
+  moveComposer();
 }
 
 function buildOutlineToggle(): HTMLButtonElement {
@@ -1357,7 +1496,7 @@ function makeAnchorHighlightPlugin(): Plugin {
         if (!target) return false;
         const commentId = target.getAttribute("data-comment-id");
         if (!commentId) return false;
-        revealCommentInSidebar(commentId);
+        showThread(commentId);
         target.classList.remove("mdc-anchor-highlight--pulse");
         // eslint-disable-next-line @typescript-eslint/no-unused-expressions
         void target.offsetWidth; // restart CSS animation
@@ -1543,18 +1682,21 @@ function forceDiffRefresh(): void {
  * scroll the document to its highlight. An unanchored thread has only its card.
  */
 function revealThreadFromHost(threadId: string): void {
-  revealCommentInSidebar(threadId);
+  showThread(threadId);
   const anchored = sidebarPush.threads.find((t) => t.id === threadId)?.anchor;
   const comment = sidebarState.comments.find((c) => c.id === threadId);
   if (anchored && comment) jumpToAnchor(comment);
 }
 
-function revealCommentInSidebar(commentId: string): void {
+/** Beside its text while the panel is hidden, otherwise in the panel. */
+function showThread(threadId: string): void {
   if (!sidebarEl) return;
-  expandSidebar();
-  // The sidebar makes it the current card, widening its filter if that one
-  // hides the thread.
-  threadSidebar.revealThread(commentId);
+  const anchored = sidebarPush.threads.find((t) => t.id === threadId)?.anchor;
+  if (sidebarState.collapsed && !anchored) expandSidebar();
+  // Hidden or not, the panel keeps track of the current thread for its keys,
+  // and widens its filter if that one hides the thread.
+  threadSidebar.revealThread(threadId);
+  if (sidebarState.collapsed) openThreadCard(threadId);
 }
 
 function jumpToAnchor(comment: CommentSummary): void {
@@ -2127,27 +2269,34 @@ function makeMermaidWidget(src: string, view: EditorView): HTMLElement {
 }
 
 function installAddCommentAffordance(): void {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "mdc-add-comment-btn";
-  button.textContent = "+ Add comment";
-  button.style.display = "none";
-  document.body.appendChild(button);
+  const compose = (ask: boolean): void => {
+    bar.hide();
+    openComposerForCurrentSelection(ask);
+  };
+  const bar = createSelectionToolbar({
+    withEditor: (act) => editor?.action(act),
+    comment: () => compose(false),
+    askAgent: () => compose(true),
+    beforeClick: () => {
+      captureCurrentSelection();
+      updateLastNonEmptySelection();
+    },
+  });
+  document.body.appendChild(bar.el);
 
-  // A mouse drag-selection in the editor is in progress. The button sits just
-  // right of the selection's end — mid-drag, under the pointer. In a read-only
+  // A mouse drag-selection in the editor is in progress. In a read-only
   // view nothing clamps the native selection to the editor (there is no
-  // contenteditable host), so dragging over the button extended the selection
-  // to the button's place in the DOM, after the sidebar; ProseMirror ignores a
+  // contenteditable host), so dragging over the bar extended the selection to
+  // the bar's place in the DOM, after the sidebar; ProseMirror ignores a
   // selection that leaves the editor and keeps the prefix it last saw. So the
-  // button waits for the release.
+  // bar waits for the release.
   let dragging = false;
   document.addEventListener(
     "mousedown",
     (e) => {
       if (e.button !== 0 || !editorContainer?.contains(e.target as Node)) return;
       dragging = true;
-      button.style.display = "none";
+      bar.hide();
     },
     true,
   );
@@ -2157,46 +2306,40 @@ function installAddCommentAffordance(): void {
   document.addEventListener("mouseup", endDrag, true);
   window.addEventListener("blur", endDrag);
 
-  const updateButton = (): void => {
-    if (!editor || !editorContainer) return;
-    if (dragging) {
-      button.style.display = "none";
-      return;
+  const updateBar = (): void => {
+    if (!editor || !editorScrollEl) return;
+    let shown = false;
+    if (!dragging) {
+      editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const sel = view.state.selection;
+        if (sel.empty) return;
+        // A comment is already being written on exactly this selection (the
+        // editor keeps it after the composer takes focus). Selecting something
+        // else brings the bar back, to start a comment there instead.
+        const pending = (PENDING_ANCHOR_KEY.getState(view.state) as DecorationSet | undefined)?.find()[0];
+        if (pending && pending.from === sel.from && pending.to === sel.to) return;
+        try {
+          bar.show(
+            { from: view.coordsAtPos(sel.from), to: view.coordsAtPos(sel.to), pane: editorScrollEl!.getBoundingClientRect() },
+            view.state,
+            { editing: !readOnly, agent: sidebarPush.agentName || "agent" },
+          );
+          shown = true;
+        } catch {
+          /* the selection has no place on screen */
+        }
+      });
     }
-    interface ButtonCoords { top: number; left: number }
-    let coords: ButtonCoords | null = null;
-    editor.action((ctx) => {
-      const view = ctx.get(editorViewCtx);
-      const sel = view.state.selection;
-      if (sel.empty) return;
-      // A comment is already being written on exactly this selection (the
-      // editor keeps it after the composer takes focus): the button would sit
-      // on top of the very text the comment is about. Selecting something
-      // else brings it back, to start a comment there instead.
-      const pending = (PENDING_ANCHOR_KEY.getState(view.state) as DecorationSet | undefined)?.find()[0];
-      if (pending && pending.from === sel.from && pending.to === sel.to) return;
-      try {
-        const c = view.coordsAtPos(sel.to);
-        coords = { top: c.top, left: c.right };
-      } catch {
-        /* ignore */
-      }
-    });
-    const c = coords as ButtonCoords | null;
-    if (c) {
-      button.style.display = "block";
-      button.style.top = `${c.top}px`;
-      button.style.left = `${c.left + 6}px`;
-    } else {
-      button.style.display = "none";
-    }
+    if (!shown) bar.hide();
   };
+  document.addEventListener("scroll", updateBar, true);
 
-  // Refresh the floating button's position and keep lastNonEmptySelection in
+  // Refresh the bar's position and keep lastNonEmptySelection in
   // lock-step with PM's state, on every selection-affecting event.
   const refresh = (): void => {
     updateLastNonEmptySelection();
-    updateButton();
+    updateBar();
   };
   document.addEventListener("selectionchange", () => setTimeout(refresh, 0));
   document.addEventListener("mouseup", () => setTimeout(refresh, 0));
@@ -2205,25 +2348,13 @@ function installAddCommentAffordance(): void {
       setTimeout(refresh, 0);
     }
   });
-  // Belt-and-suspenders for the floating button: a capture-phase pointerdown
+  // Belt-and-suspenders for the bar: a capture-phase pointerdown
   // anywhere snapshots PM's selection before any focus shift or setTimeout-0
-  // refresh can run, closing the race where a fast click on the button beats
+  // refresh can run, closing the race where a fast click on it beats
   // the prior selectionchange's deferred refresh.
   window.addEventListener("pointerdown", () => {
     updateLastNonEmptySelection();
   }, true);
-
-  button.addEventListener("mousedown", (e) => {
-    e.preventDefault();
-    captureCurrentSelection();
-    updateLastNonEmptySelection();
-  });
-  button.addEventListener("click", () => {
-    // The panel shows at the click itself — even if anchoring then fails.
-    expandSidebar();
-    button.style.display = "none";
-    openComposerForCurrentSelection();
-  });
 }
 
 // Why a read-only selection can't take a comment, keyed by the mapper's reason.
@@ -2234,12 +2365,8 @@ const READ_ONLY_REFUSALS = {
     "This selection doesn't map exactly to the Markdown source, so the comment could land in the wrong place. Select different text.",
 } as const;
 
-function openComposerForCurrentSelection(): void {
+function openComposerForCurrentSelection(ask = false): void {
   if (!editor || !composerEl) return;
-  // The composer lives in the sidebar, which opens collapsed. Every way in —
-  // the floating button, the sidebar's "+", Cmd/Ctrl+Shift+M — opens it before
-  // anchoring, so it shows even when the selection then can't be anchored.
-  expandSidebar();
   let anchor: import("../types").Anchor | null = null;
   // Read-only mode: the prose span under the selection and the bytes there,
   // taken now — if the file changes before Save, the host sees they differ.
@@ -2257,6 +2384,7 @@ function openComposerForCurrentSelection(): void {
   let selected: { from: number; to: number } | null = null;
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
+    readNativeSelection(view);
     const live = view.state.selection;
     let selFrom: number;
     let selTo: number;
@@ -2325,9 +2453,9 @@ function openComposerForCurrentSelection(): void {
   const preview = displayText.slice(0, 120) + (displayText.length > 120 ? "…" : "");
   composerEl.innerHTML = "";
   const composer = buildComposer({
-    meta: `Commenting on: ${preview}`,
-    placeholder: "Write a comment…",
-    submitLabel: "Save",
+    meta: `${ask ? "Change" : "Commenting on"}: ${preview}`,
+    placeholder: ask ? "What should change?" : "Write a comment…",
+    submitLabel: ask ? "Ask" : "Save",
     cancelLabel: "Cancel",
     rows: 3,
     onSubmit: (body) => {
@@ -2363,9 +2491,12 @@ function openComposerForCurrentSelection(): void {
       addComposer = null;
       if (composerEl) composerEl.innerHTML = "";
       setPendingAnchor(null);
+      placeBesideText();
     },
   });
+  if (ask) askComposers.add(composer);
   composerEl.appendChild(composer.el);
+  openThreadCard(null);
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2782,7 +2913,11 @@ window.addEventListener("message", (e: MessageEvent<IncomingMessage>) => {
         // its text).
         setPendingAnchor(null);
       }
-      showToast("Comment added.");
+      if (saving && askComposers.has(saving) && msg.threadId) {
+        postSidebarMessage({ type: "send-to-claude-comment", threadId: msg.threadId, suggest: true });
+      } else {
+        showToast("Comment added.");
+      }
       // Belt-and-suspenders: re-run the anchor highlight once the doc has
       // settled (the sidecar-changed refresh can fire before a save-participant
       // re-seed lands), so a fresh comment's highlight shows immediately.
@@ -2813,8 +2948,10 @@ window.addEventListener("message", (e: MessageEvent<IncomingMessage>) => {
     // Names the agent only when the file shows one has written here.
     const agent = sidebarPush.agentName || "your agent";
     const saved = msg.saved && !readOnly ? " — your edits are saved to disk" : "";
-    if (msg.outcome === "delivered") showNotice(`Sent to ${agent}${saved}`);
-    else if (msg.outcome === "copied") showNotice(`Copied — paste it into your agent${saved}`);
+    // The panel's notice line is out of sight while the panel is hidden.
+    const say = sidebarState.collapsed ? showToast : showNotice;
+    if (msg.outcome === "delivered") say(`Sent to ${agent}${saved}`);
+    else if (msg.outcome === "copied") say(`Copied — paste it into your agent${saved}`);
   } else if (msg.type === "reveal-thread") {
     // After any `init` still building: the thread has to be in the list, and
     // its highlight in the document.

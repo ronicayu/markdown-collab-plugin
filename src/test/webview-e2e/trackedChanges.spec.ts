@@ -113,22 +113,67 @@ test("a heading, a list item and Chinese text are each marked in place", async (
   await expect(page.locator(".ProseMirror > p ins")).toHaveText("隐藏");
 });
 
-test("a change in a table cell stays in its cell; a whole table is replaced below", async ({ page }) => {
-  const table = "| Plan | Price |\n|---|---|\n| Free | none |";
-  await boot(page, suggest(`${table}\n`, [{ original: "none", proposed: "zero" }]));
-  await expect(page.locator("td ins")).toHaveText("zero");
+const TABLE = "| Plan | Limit |\n|---|---|\n| Free | 10 calls |\n| Team | 50 calls |";
 
-  const page2 = await page.context().newPage();
-  await boot(page2, suggest(`Intro.\n\n${table}\n`, [{ original: table, proposed: table.replace("none", "zero") }]));
-  await expect(ins(page2).locator("td")).toHaveText(["Free", "zero"]);
-  await expect(page2.locator(".ProseMirror table ins")).toHaveCount(0);
-});
+for (const readOnly of [true, false]) {
+  const mode = readOnly ? "Reading" : "Editing";
+  const added = (page: Page) => page.locator(".ProseMirror .mdc-suggest-ins");
 
-test("a rewritten list shows the new list below the old one", async ({ page }) => {
+  test(`${mode}: a rewritten table marks only the cells that changed`, async ({ page }) => {
+    await boot(page, suggest(`Intro.\n\n${TABLE}\n`, [{ original: TABLE, proposed: TABLE.replace("50", "80") }]), readOnly);
+    await expect(del(page)).toHaveText(["50"]);
+    await expect(page.locator("td ins")).toHaveText(["80"]);
+  });
+
+  test(`${mode}: added and removed table rows show as rows`, async ({ page }) => {
+    const proposed = TABLE.replace("| Free | 10 calls |\n", "") + "\n| Enterprise | no limit |";
+    await boot(page, suggest(`Intro.\n\n${TABLE}\n`, [{ original: TABLE, proposed }]), readOnly);
+    await expect(del(page)).toHaveText(["Free", "10 calls"]);
+    await expect(page.locator("table tr.mdc-suggest-ins td")).toHaveText(["Enterprise", "no limit"]);
+  });
+
+  test(`${mode}: a table that gains a column is replaced below, not inside it`, async ({ page }) => {
+    const proposed = "| Plan | Limit | Price |\n|---|---|---|\n| Free | 10 calls | 0 |";
+    await boot(page, suggest(`Intro.\n\n${TABLE}\n`, [{ original: TABLE, proposed }]), readOnly);
+    await expect(page.locator(".ProseMirror > ins th")).toHaveText(["Plan", "Limit", "Price"]);
+  });
+
+  test(`${mode}: a list marks the changed item and adds new ones as items`, async ({ page }) => {
+    const list = "- install the package\n- sign in with your account\n- open a file";
+    const proposed = "- install the package\n- sign in with your work account\n- open a file\n- start a review";
+    await boot(page, suggest(`Intro.\n\n${list}\n\nAfter.\n`, [{ original: list, proposed }]), readOnly);
+    await expect(del(page)).toHaveCount(0);
+    await expect(added(page)).toHaveText(["work ", "start a review"]);
+    await expect(page.locator(".ProseMirror ul > li.mdc-suggest-ins")).toHaveText("start a review");
+  });
+
+  test(`${mode}: several paragraphs mark only what changed in each`, async ({ page }) => {
+    const text = "The first paragraph stays as it is.\n\nThe second one has a slow word in it.\n\nThe third goes away entirely now.";
+    const proposed = "The first paragraph stays as it is.\n\nThe second one has a fast word in it.\n\n> A quote arrives instead.";
+    await boot(page, suggest(`# Doc\n\n${text}\n\nAfter.\n`, [{ original: text, proposed }]), readOnly);
+    await expect(del(page)).toHaveText(["slow", "The third goes away entirely now."]);
+    await expect(added(page).first()).toHaveText("fast");
+    await expect(page.locator(".ProseMirror > ins blockquote")).toHaveText("A quote arrives instead.");
+  });
+
+  test(`${mode}: some items of a longer list are compared in place`, async ({ page }) => {
+    const part = "- second thing here\n- third thing here";
+    await boot(page, suggest(`- first thing here\n${part}\n- fourth\n`, [{ original: part, proposed: part.replace("third", "last") }]), readOnly);
+    await expect(del(page)).toHaveText(["third"]);
+    await expect(added(page)).toHaveText(["last"]);
+  });
+}
+
+test("a bullet list turned into a numbered one shows the new list below the old", async ({ page }) => {
   const list = "- one\n- two";
   await boot(page, suggest(`Intro.\n\n${list}\n\nAfter.\n`, [{ original: list, proposed: "1. uno\n2. dos\n3. tres" }]));
   await expect(page.locator(".ProseMirror > ins ol li")).toHaveText(["uno", "dos", "tres"]);
   await expect(del(page)).toHaveText(["one", "two"]);
+});
+
+test("a change in one table cell stays in its cell", async ({ page }) => {
+  await boot(page, suggest(`${TABLE}\n`, [{ original: "10 calls", proposed: "20 calls" }]));
+  await expect(page.locator("td ins")).toHaveText("20");
 });
 
 const THREE = suggest("Alpha was slow.\n\nBeta was slow.\n\nGamma was slow.\n", [

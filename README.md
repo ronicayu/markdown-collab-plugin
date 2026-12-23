@@ -25,7 +25,7 @@ Click **Ask agent to review**. The agent reads your doc and leaves a comment per
    ```
    Cursor, Windsurf, VSCodium, and Gitpod install it from [Open VSX](https://open-vsx.org/extension/markdown-collab/markdown-collab-plugin). A `.vsix` is on every [GitHub release](https://github.com/ronicayu/markdown-collab-plugin/releases).
 2. **Connect an Agent…, once per machine.** `Cmd-Shift-P` → **Markdown Collab: Connect an Agent…** → **Claude Code**. This installs the Markdown Collab plugin into Claude Code — the review workflow as `/markdown-collab:review`, the anchor-safe `mdc` helper on Claude's PATH, a guard that stops an edit that would break a comment and points Claude to the `mdc` command for it — and `mdc` makes its changes through this window, so Claude's edits arrive as edits you can undo. It installs from a marketplace the extension keeps on your machine, so the plugin always matches the extension's version: when a new version of the extension ships, it updates the plugin by itself and tells you. Restart any running Claude session afterwards, or run `/reload-plugins`. If Claude Code isn't found, it says so and writes nothing; set `markdownCollab.claudePath` if it's installed where your editor can't see it. Using Cursor, Windsurf, Codex, or Copilot instead? The same command lists them — see [Other agents](#other-agents) below.
-3. **Open a Markdown file** and click the comment icon in its title bar. Then either click **Ask agent to review**, or select a passage in the rendered document, click **+ Add comment**, write your note, and click **Send**.
+3. **Open a Markdown file** and click the comment icon in its title bar. Then either click **Ask agent to review**, or select a passage in the rendered document, click **Comment**, write your note, and click **Send**.
 
 Want to try it with no agent at all? **Markdown Collab: Open Tutorial Playground** writes a scratch document that arrives mid-review, with threads, a reply, and two pending suggestions to accept or reject.
 
@@ -66,7 +66,7 @@ Afterwards, **Review Session Summary** turns the thread state into a digest for 
 
 ## Where it shows up
 
-**The Markdown Collab view.** The rendered document on the left, threads on the right. It opens read-only: select a passage and comment, and the comment's two markers are written into the file's original bytes, so nothing else in the file changes and every highlight sits exactly where its markers are. Switch to **Editing** in the toolbar above the document to edit in place; a change rewrites only the block you typed in. The agent's edits to the file show up as they land. Comments render as Markdown. There's a find bar, a collapsible outline, optional source line numbers, and buttons to remove every resolved thread or every trace of review data in one undoable step. Mermaid and PlantUML fences and linked draw.io files render in the document. It's also in **Open With… → Markdown Collab**.
+**The Markdown Collab view.** The rendered document, with each comment beside the text it is about; the comments button opens the full list on the right. It opens read-only: select a passage and comment, or ask your agent to change it, and the comment's two markers are written into the file's original bytes, so nothing else in the file changes and every highlight sits exactly where its markers are. Switch to **Editing** in the toolbar above the document to edit in place; a change rewrites only the block you typed in. Type `/` on an empty line to insert a block, use the toolbar over a selection to format it, and the **Table** button to change rows and columns. The agent's edits to the file show up as they land. Comments render as Markdown. There's a find bar, a collapsible outline, optional source line numbers, and buttons to remove every resolved thread or every trace of review data in one undoable step. Mermaid and PlantUML fences and linked draw.io files render in the document. It's also in **Open With… → Markdown Collab**.
 
 **The text editor.** Anchors are dimmed, commented text is tinted, and the threads block at the end of the file folds away. Hovering a commented passage shows its thread, with a link into the view, and one CodeLens at the top of the file gives the counts and opens the view. Select text and press `Cmd+K Cmd+Alt+M` to comment without leaving the editor.
 
@@ -131,7 +131,8 @@ Earlier versions registered the review tools with each client over MCP. Those re
 | `o` | the view | Open the highlighted thread's text in the editor |
 | `j` / `k` | the view | Next or previous suggestion |
 | `a` / `x` | the view | Accept or reject the current suggestion |
-| `Esc` | the view | Hide the current suggestion's buttons |
+| `Esc` | the view | Close the open comment, or hide the current suggestion's buttons |
+| `/` | Editing, on an empty line | Insert a block |
 
 The single keys do nothing while you're typing. `a` and `x` only decide a change you can see: if it's off screen, the first press scrolls to it.
 

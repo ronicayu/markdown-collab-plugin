@@ -6,7 +6,7 @@
 // ProseMirror editor and the actual messages its buttons post.
 
 import { expect, test } from "@playwright/test";
-import { awaitPosted, bootLiveEditor, posted, pushToWebview } from "./harness";
+import { awaitPosted, bootLiveEditor, posted, pushToWebview, expandSuggestionCard } from "./harness";
 import { editAnchoredText, liveInit, liveProse, liveSidecar, replyTo, reviewFixture } from "./fixtures";
 
 const fixture = reviewFixture();
@@ -34,8 +34,7 @@ test("both threads render in the sidebar with their quotes", async ({ page }) =>
 });
 
 test("Accept on a suggestion posts accept-suggestion for that anchor", async ({ page }) => {
-  const card = page.locator("#threads-list .mc-suggestion");
-  await expect(card).toHaveCount(1);
+  const card = await expandSuggestionCard(page);
   await card.getByRole("button", { name: "Accept" }).click();
   expect(await awaitPosted(page, "accept-suggestion")).toEqual({
     type: "accept-suggestion",
@@ -44,7 +43,7 @@ test("Accept on a suggestion posts accept-suggestion for that anchor", async ({ 
 });
 
 test("Reject on a suggestion posts reject-suggestion for that anchor", async ({ page }) => {
-  await page.locator("#threads-list .mc-suggestion").getByRole("button", { name: "Reject" }).click();
+  await (await expandSuggestionCard(page)).getByRole("button", { name: "Reject" }).click();
   expect(await awaitPosted(page, "reject-suggestion")).toEqual({
     type: "reject-suggestion",
     anchorId: fixture.suggestionId,
@@ -73,6 +72,8 @@ test("selecting text and adding a comment posts add-comment with the selected an
   await expect
     .poll(() => page.evaluate(() => !!document.activeElement?.closest(".milkdown")))
     .toBe(true);
+  // It puts its own selection back 20 ms after focus arrives.
+  await page.waitForTimeout(40);
   await page.keyboard.press("Home");
   for (let i = 0; i < "Suggest".length; i++) await page.keyboard.press("Shift+ArrowRight");
 

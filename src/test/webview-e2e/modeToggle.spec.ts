@@ -61,6 +61,9 @@ const editable = (page: Page) => page.locator(".milkdown .ProseMirror");
  */
 async function caretIn(page: Page, text: string, offset: number | "end" = "end"): Promise<void> {
   await editable(page).focus();
+  // ProseMirror puts its own selection back 20 ms after focus arrives, over one
+  // set in the meantime.
+  await page.waitForTimeout(40);
   await page.evaluate(
     ({ text, offset }) => {
       const root = document.querySelector(".milkdown .ProseMirror")!;
@@ -286,6 +289,9 @@ function onlyReplaced(before: string, after: string, from: number, to: number): 
 /** Select from `startText`'s first character to `endText`'s last, across blocks. */
 async function selectText(page: Page, startText: string, endText: string): Promise<void> {
   await editable(page).focus();
+  // ProseMirror puts its own selection back 20 ms after focus arrives, over one
+  // set in the meantime.
+  await page.waitForTimeout(40);
   await page.evaluate(
     ({ startText, endText }) => {
       const root = document.querySelector(".milkdown .ProseMirror")!;

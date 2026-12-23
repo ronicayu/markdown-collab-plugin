@@ -51,6 +51,8 @@ export interface ThreadSidebarHost {
   setState(state: unknown): void;
   /** Scroll the document to an anchored thread's highlight and flash it. */
   revealInDocument(threadId: string): void;
+  /** `r` on the current thread: true when the document took the reply, so the list doesn't open its own box. */
+  replyInDocument?(threadId: string): boolean;
   /** Scroll the document to a suggestion's highlight. */
   revealSuggestionInDocument(anchorId: string): void;
 }
@@ -219,7 +221,7 @@ export function createThreadSidebar(host: ThreadSidebarHost): ThreadSidebarHandl
   /** Every card the "Collapse all" toggle and its label cover. */
   const collapsibleCards = (state: SidebarState): CollapsibleCard[] => [
     ...state.threads.map((t): CollapsibleCard => ({ kind: "thread", id: t.id, status: t.status })),
-    ...state.suggestions.map((s): CollapsibleCard => ({ kind: "suggestion", id: s.anchorId })),
+    ...state.suggestions.map((s): CollapsibleCard => ({ kind: "suggestion", id: s.anchorId, inDocument: s.anchored })),
   ];
 
   /**
@@ -480,7 +482,7 @@ export function createThreadSidebar(host: ThreadSidebarHost): ThreadSidebarHandl
   }
 
   function focusReplyOnHighlighted(): void {
-    if (!highlightedThreadId) return;
+    if (!highlightedThreadId || host.replyInDocument?.(highlightedThreadId)) return;
     const thread = currentState?.threads.find((t) => t.id === highlightedThreadId);
     if (thread) {
       const card: CollapsibleCard = { kind: "thread", id: thread.id, status: thread.status };
@@ -674,7 +676,7 @@ export function createThreadSidebar(host: ThreadSidebarHost): ThreadSidebarHandl
   }
 
   function renderSuggestion(s: SidebarSuggestion): HTMLElement {
-    const suggestionCard: CollapsibleCard = { kind: "suggestion", id: s.anchorId };
+    const suggestionCard: CollapsibleCard = { kind: "suggestion", id: s.anchorId, inDocument: s.anchored };
     const card = buildSuggestionCard({
       author: s.author,
       timestamp: s.ts,
