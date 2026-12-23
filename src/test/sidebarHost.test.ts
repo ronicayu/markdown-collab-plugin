@@ -163,6 +163,21 @@ describe("handleSidebarMessage: document operations", () => {
 });
 
 describe("handleSidebarMessage: sends", () => {
+  it("hides the skill banner once the picker chose a run the extension starts", async () => {
+    const host = fakeHost(DOC);
+    const sent: Array<{ type: string; status?: string }> = [];
+    let remembered = false;
+    host.ctx.post = (m) => sent.push(m as { type: string; status?: string });
+    host.ctx.runsClaudeItself = () => remembered;
+    const exec = vi.spyOn(vscode.commands, "executeCommand").mockImplementation(async () => {
+      remembered = true;
+      return "delivered";
+    });
+    await handleSidebarMessage({ type: "send-to-claude" }, host.ctx);
+    await vi.waitFor(() => expect(sent).toContainEqual({ type: "skill-status", status: "current" }));
+    exec.mockRestore();
+  });
+
   // The last column: what the webview is told afterwards (the sends' "Sent" notice waits on it).
   const cases: Array<[SidebarMessage, string, unknown[], string[]]> = [
     [{ type: "send-to-claude" }, "markdownCollab.sendAllToClaude", [{ suggest: false }], ["post:send-result"]],

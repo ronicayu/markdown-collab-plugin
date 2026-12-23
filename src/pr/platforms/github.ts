@@ -199,6 +199,8 @@ export const githubPlatform: PrPlatform = {
       path: string;
       line?: number;
       original_line?: number;
+      start_line?: number | null;
+      original_start_line?: number | null;
       side?: "RIGHT" | "LEFT";
       created_at: string;
       html_url: string;
@@ -237,6 +239,7 @@ export const githubPlatform: PrPlatform = {
     for (const c of items) {
       const line = c.line ?? c.original_line;
       if (line == null || !c.path) continue;
+      const startLine = c.line == null ? c.original_start_line : c.start_line;
       out.push({
         id: String(c.id),
         threadId: c.in_reply_to_id ? String(c.in_reply_to_id) : String(c.id),
@@ -244,6 +247,7 @@ export const githubPlatform: PrPlatform = {
         body: c.body,
         path: c.path,
         line,
+        ...(startLine != null && { startLine }),
         side: c.side ?? "RIGHT",
         createdAt: c.created_at,
         url: c.html_url,

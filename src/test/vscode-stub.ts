@@ -137,7 +137,10 @@ const workspace = {
   }),
 };
 
+const ProgressLocation = { Notification: 15 };
+
 const window = {
+  withProgress: async <T>(_options: unknown, task: () => Promise<T>): Promise<T> => task(),
   activeTextEditor: undefined,
   onDidChangeActiveTextEditor: () => noopDisposable,
   showWarningMessage: async () => undefined,
@@ -215,6 +218,7 @@ export {
   Uri,
   workspace,
   window,
+  ProgressLocation,
   comments,
   commands,
   env,

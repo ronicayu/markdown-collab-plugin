@@ -652,6 +652,15 @@ test.describe("the quote", () => {
     await expect(cards.nth(0).locator(".pr-line")).toHaveText("L3–4");
     await expect(cards.nth(1).locator(".pr-line")).toHaveText("L3");
   });
+
+  test("a submitted multi-line comment keeps its line range", async ({ page }) => {
+    await bootPrReview(page);
+    await pushToWebview(page, {
+      type: "existing-comments",
+      comments: [githubComment({ startLine: 3, line: 4 })],
+    });
+    await expect(page.locator("#existing-list .thread-card .pr-line")).toHaveText("L3–4");
+  });
 });
 
 // --- add-comment-btn (new) ------------------------------------------------------

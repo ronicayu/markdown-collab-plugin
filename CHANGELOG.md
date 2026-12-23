@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- After submitting a PR review, your comments stay in the panel. Before, it
+  said "No comments on this file yet." until you refreshed.
+- A comment on several lines of a GitHub PR shows the whole range (L3–9), not
+  only the last line.
+- The "skill isn't installed" notice goes away as soon as you choose
+  "Run Claude for me", not the next time you open the file.
+
 ## 0.35.61 — 2026-12-23 (pre-release)
 
 ### Fixed: typing in Editing while something else changes the file

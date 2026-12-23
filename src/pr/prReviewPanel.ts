@@ -155,6 +155,12 @@ export class PrReviewPanel {
     }
   }
 
+  /** Re-send the platform's comments; the caller clears the cached ones first. */
+  static async refreshExisting(prCtx: PrContext): Promise<void> {
+    const prefix = `${prKeyFor(prCtx)}::`;
+    await Promise.all([...panels].filter(([k]) => k.startsWith(prefix)).map(([, p]) => p.pushExisting()));
+  }
+
   /**
    * Re-reads the file from disk, recomputes diff ranges, and re-fetches platform
    * comments. Used by the Changed Files refresh button; the caller must clear any
@@ -224,10 +230,13 @@ export class PrReviewPanel {
     };
     await this.panel.webview.postMessage(msg);
     // Existing comments arrive after init so the preview renders fast.
-    void this.host.getExistingCommentsFor(this.relPath).then(async (comments) => {
-      const m: ExistingCommentsMessage = { type: "existing-comments", comments };
-      await this.panel.webview.postMessage(m);
-    });
+    void this.pushExisting();
+  }
+
+  private async pushExisting(): Promise<void> {
+    const comments = await this.host.getExistingCommentsFor(this.relPath);
+    const msg: ExistingCommentsMessage = { type: "existing-comments", comments };
+    await this.panel.webview.postMessage(msg);
   }
 
   private async pushDrafts(host: DraftHost): Promise<void> {
@@ -275,9 +284,7 @@ export class PrReviewPanel {
   private async handleReply(threadId: string, body: string): Promise<void> {
     try {
       await this.host.replyToExisting(this.relPath, threadId, body);
-      const comments = await this.host.getExistingCommentsFor(this.relPath);
-      const m: ExistingCommentsMessage = { type: "existing-comments", comments };
-      await this.panel.webview.postMessage(m);
+      await this.pushExisting();
     } catch (e) {
       const error = (e as Error).message ?? String(e);
       const m: ReplyErrorMessage = { type: "reply-error", threadId, error };
@@ -295,9 +302,7 @@ export class PrReviewPanel {
   private async handleResolveThread(resolveId: string, resolved: boolean): Promise<void> {
     try {
       await this.host.resolveThread(this.relPath, resolveId, resolved);
-      const comments = await this.host.getExistingCommentsFor(this.relPath);
-      const m: ExistingCommentsMessage = { type: "existing-comments", comments };
-      await this.panel.webview.postMessage(m);
+      await this.pushExisting();
     } catch (e) {
       const error = (e as Error).message ?? String(e);
       const m: ResolveThreadErrorMessage = { type: "resolve-thread-error", resolveId, error };
