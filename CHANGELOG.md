@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.60 — 2026-12-23 (pre-release)
 
 ### Added: suggestions show in the document as tracked changes
 
@@ -50,6 +50,12 @@ A one-word change marked the whole clause as replaced.
 ### Fixed: a suggestion on a whole heading line doubled its `#` marks
 
 Accepting `## New title` for `## Old title` wrote `## ## New title`.
+
+### Changed: the document is easier to read
+
+The text sits in a centered column of readable width, with larger type and
+clearer spacing. Wide tables and diagrams still take the room they need. The
+number on the comments button now counts waiting suggestions too.
 
 ## 0.35.59 — 2026-11-27 (pre-release)
 
