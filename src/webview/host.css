@@ -109,6 +109,14 @@ body { overflow: hidden; }
   max-width: calc(var(--mdc-doc-measure) * 15 / 13);
   margin-inline: auto;
 }
+/* With comments to show beside the text and not quite enough margin for them,
+   the column moves left to make it: 248px, plus the pane's own padding. */
+@container (min-width: 848px) {
+  .mdc-editor-scroll--rail :is(.mdc-frontmatter, .mdc-editor-root:not(.with-line-numbers) .milkdown .ProseMirror) {
+    --mdc-doc-width: calc(var(--mdc-doc-font-size) * 40);
+    margin-left: min((100cqi - var(--mdc-doc-width)) / 2, 100cqi - var(--mdc-doc-width) - 248px);
+  }
+}
 .milkdown .ProseMirror :is(p, ul, ol, blockquote, pre),
 .milkdown .ProseMirror > :is(table, .tableWrapper) {
   margin: 0 0 1em;
@@ -182,6 +190,12 @@ body { overflow: hidden; }
   min-width: 100%;
   max-width: min(var(--mdc-doc-wide), 100cqi);
   transform: translateX(-50%);
+}
+/* …or only to the left, where comments fill the right margin. */
+.mdc-editor-scroll--rail-margin .mdc-editor-root:not(.with-line-numbers) .ProseMirror > :is(table, .tableWrapper, .mdc-mermaid, .mdc-drawio, .mdc-plantuml) {
+  left: 100%;
+  max-width: min(var(--mdc-doc-wide), 100% + min((100cqi - 100%) / 2, 100cqi - 100% - 248px));
+  transform: translateX(-100%);
 }
 
 /* ===========================================================

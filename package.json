@@ -840,6 +840,7 @@
     "codemirror": "^6.0.2",
     "esbuild": "^0.28.0",
     "glob": "^13.0.6",
+    "lowlight": "^3.3.0",
     "mocha": "^11.7.5",
     "pele": "^1.10.0",
     "prosemirror-markdown": "^1.13.4",

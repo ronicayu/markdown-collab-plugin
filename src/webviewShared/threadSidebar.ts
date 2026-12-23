@@ -51,6 +51,8 @@ export interface ThreadSidebarHost {
   setState(state: unknown): void;
   /** Scroll the document to an anchored thread's highlight and flash it. */
   revealInDocument(threadId: string): void;
+  /** `r` on the current thread: true when the document took the reply, so the list doesn't open its own box. */
+  replyInDocument?(threadId: string): boolean;
   /** Scroll the document to a suggestion's highlight. */
   revealSuggestionInDocument(anchorId: string): void;
 }
@@ -480,7 +482,7 @@ export function createThreadSidebar(host: ThreadSidebarHost): ThreadSidebarHandl
   }
 
   function focusReplyOnHighlighted(): void {
-    if (!highlightedThreadId) return;
+    if (!highlightedThreadId || host.replyInDocument?.(highlightedThreadId)) return;
     const thread = currentState?.threads.find((t) => t.id === highlightedThreadId);
     if (thread) {
       const card: CollapsibleCard = { kind: "thread", id: thread.id, status: thread.status };
