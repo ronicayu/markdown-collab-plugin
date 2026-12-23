@@ -53,6 +53,9 @@ import { inlineBreakPlugin } from "./plugins/inlineBreakPlugin";
 import { makePlantumlPlugin, setPlantumlConfig, type PlantumlConfig } from "./plugins/plantumlWidgetPlugin";
 import { makeTaskListPlugin } from "./plugins/taskListPlugin";
 import { makeSuggestionHighlightPlugin, SUGGESTION_HIGHLIGHT_KEY } from "./plugins/suggestionHighlightPlugin";
+import { buildSuggestionPopover } from "./plugins/suggestionPopover";
+import { SuggestionReview } from "./suggestionReview";
+import { isNavKeyContext } from "../webviewShared/diffNav";
 import { makeDiffStripesPlugin, DIFF_STRIPES_KEY, type DiffState } from "./plugins/diffStripesPlugin";
 import { buildChangeNav, type ChangeNavHandle } from "./plugins/changeNav";
 
@@ -317,7 +320,94 @@ function postSidebarMessage(msg: SidebarMessage): void {
   // the mode switch re-reads the file, and the agent reads it from disk.
   flushBlockEdits();
   vscode.postMessage(msg);
+  if (msg.type === "accept-suggestion" || msg.type === "reject-suggestion") {
+    review.decide(msg.anchorId);
+    showCurrentSuggestion();
+  }
 }
+
+const review = new SuggestionReview(false);
+
+const suggestionPopover = buildSuggestionPopover({
+  accept: (anchorId) => postSidebarMessage({ type: "accept-suggestion", anchorId }),
+  reject: (anchorId) => postSidebarMessage({ type: "reject-suggestion", anchorId }),
+});
+
+/** The host's list changed. Returns whether to scroll to the current suggestion once it's drawn. */
+function syncReview(): boolean {
+  const anchored = sidebarState.suggestions.filter((s) => s.anchorOrdinal >= 0);
+  anchored.sort((a, b) => (a.proseStart ?? 0) - (b.proseStart ?? 0));
+  const scroll = review.sync(anchored.map((s) => s.anchorId));
+  // In Editing the buttons wait to be asked for: they'd sit over the text being typed.
+  review.setAutoSelect(readOnly);
+  return scroll;
+}
+
+function suggestionMarks(anchorId: string): HTMLElement[] {
+  const id = cssEscape(anchorId);
+  return Array.from(
+    editorContainer?.querySelectorAll<HTMLElement>(
+      `.mdc-anchor-highlight--suggestion[data-suggestion-id="${id}"], .mdc-suggest-ins[data-suggestion-id="${id}"]`,
+    ) ?? [],
+  );
+}
+
+function placeSuggestionPopover(): void {
+  const column = editorContainer?.querySelector<HTMLElement>(".ProseMirror");
+  if (column) suggestionPopover.place(review.current ? suggestionMarks(review.current) : [], column);
+}
+
+/** Redraw the tracked changes and move the buttons to the current one. */
+function showCurrentSuggestion(): void {
+  forceSuggestionHighlightRefresh();
+  suggestionPopover.show(sidebarState.suggestions.find((s) => s.anchorId === review.current) ?? null);
+  placeSuggestionPopover();
+}
+
+let suggestionScrollAt = 0;
+
+function scrollToCurrentSuggestion(): void {
+  const mark = review.current ? suggestionMarks(review.current)[0] : undefined;
+  if (!mark) return;
+  suggestionScrollAt = Date.now();
+  smoothScrollIntoView(mark, "center");
+}
+
+function selectSuggestion(anchorId: string | null): void {
+  review.select(anchorId);
+  showCurrentSuggestion();
+}
+
+/** On screen, or on its way there: a key never decides a change the reader can't see. */
+function currentSuggestionInView(): boolean {
+  if (Date.now() - suggestionScrollAt < 1000) return true;
+  const pane = editorScrollEl?.getBoundingClientRect();
+  if (!pane || !review.current) return false;
+  return suggestionMarks(review.current)
+    .flatMap((m) => Array.from(m.getClientRects()))
+    .some((r) => r.bottom > pane.top && r.top < pane.bottom);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !isNavKeyContext(e.target)) return;
+  if (e.key === "j" || e.key === "k") {
+    if (!review.step(e.key === "j" ? 1 : -1)) return;
+    showCurrentSuggestion();
+    scrollToCurrentSuggestion();
+  } else if (e.key === "a" || e.key === "x") {
+    if (!review.current || e.repeat) return;
+    if (currentSuggestionInView()) {
+      postSidebarMessage({ type: e.key === "a" ? "accept-suggestion" : "reject-suggestion", anchorId: review.current });
+    } else {
+      scrollToCurrentSuggestion();
+    }
+  } else if (e.key === "Escape" && review.current) {
+    selectSuggestion(null);
+  } else {
+    return;
+  }
+  e.preventDefault();
+});
 
 const threadSidebar = createThreadSidebar({
   post: postSidebarMessage,
@@ -333,10 +423,8 @@ const threadSidebar = createThreadSidebar({
     if (comment) jumpToAnchor(comment);
   },
   revealSuggestionInDocument: (anchorId) => {
-    const mark = editorContainer?.querySelector<HTMLElement>(
-      `.mdc-anchor-highlight--suggestion[data-suggestion-id="${cssEscape(anchorId)}"]`,
-    );
-    if (mark) smoothScrollIntoView(mark, "center");
+    selectSuggestion(anchorId);
+    scrollToCurrentSuggestion();
   },
 });
 
@@ -520,6 +608,7 @@ async function init(msg: InitMessage): Promise<void> {
   takeSidebarPush(msg);
   cachedMarkdown = msg.text;
   readOnly = msg.readOnly === true;
+  syncReview();
   sourceMarkdown = msg.text;
   currentDiff = msg.diff ?? null;
   renderFrontmatter(msg.frontmatter ?? "");
@@ -529,7 +618,7 @@ async function init(msg: InitMessage): Promise<void> {
   resetEditBase(msg.epoch);
 
   forceHighlightRefresh();
-  forceSuggestionHighlightRefresh();
+  showCurrentSuggestion();
   forceDiffRefresh();
   reportReady(true);
 
@@ -564,6 +653,7 @@ async function createEditor(text: string): Promise<Editor> {
           makePendingAnchorPlugin(),
           makeSuggestionHighlightPlugin(
             () => sidebarState.suggestions,
+            () => review.current,
             // Read-only: by source position, like threads; edit mode keeps the text search.
             readOnly ? (doc, s) => sourceRangesFor(doc, s.proseStart, s.proseEnd, s.anchor.text) : undefined,
           ),
@@ -755,6 +845,7 @@ async function reinitEditor(msg: InitMessage): Promise<void> {
   currentDiff = msg.diff ?? null;
   sidebarState.comments = msg.comments ?? [];
   sidebarState.suggestions = msg.suggestions ?? [];
+  syncReview();
   takeSidebarPush(msg);
   renderFrontmatter(msg.frontmatter ?? "");
   renderSidebar();
@@ -762,7 +853,7 @@ async function reinitEditor(msg: InitMessage): Promise<void> {
   applyLineNumberLayout();
   resetEditBase(msg.epoch);
   forceHighlightRefresh();
-  forceSuggestionHighlightRefresh();
+  showCurrentSuggestion();
   forceDiffRefresh();
   refreshOutline();
   reportReady(true);
@@ -893,6 +984,10 @@ function buildLayout(): void {
   editorContainer = document.createElement("div");
   editorContainer.className = "mdc-editor-root";
   editorScroll.appendChild(editorContainer);
+  editorScroll.appendChild(suggestionPopover.el);
+  const reflow = new ResizeObserver(placeSuggestionPopover);
+  reflow.observe(editorScroll);
+  reflow.observe(editorContainer);
 
   sidebarEl = document.createElement("aside");
   sidebarEl.className = "mdc-sidebar";
@@ -2471,7 +2566,7 @@ function applyExternalChange(
     });
   }
   forceHighlightRefresh();
-  forceSuggestionHighlightRefresh();
+  showCurrentSuggestion();
   forceDiffRefresh();
 
   // The host re-read the file because it couldn't take an edit: say that, not "edited on disk".
@@ -2575,9 +2670,13 @@ document.addEventListener("keydown", (e) => {
 // A suggestion's highlight scrolls the sidebar to its card, as a thread's does
 // (that one goes through the highlight plugin's click handler).
 document.addEventListener("click", (e) => {
-  const mark = (e.target as HTMLElement | null)?.closest<HTMLElement>(".mdc-anchor-highlight--suggestion");
+  const mark = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+    ".mdc-anchor-highlight--suggestion, .mdc-suggest-ins",
+  );
   const anchorId = mark?.getAttribute("data-suggestion-id");
-  if (anchorId) threadSidebar.revealSuggestion(anchorId);
+  if (!anchorId) return;
+  selectSuggestion(anchorId);
+  threadSidebar.revealSuggestion(anchorId);
 });
 
 document.addEventListener("click", (e) => {
@@ -2597,6 +2696,13 @@ document.addEventListener("click", (e) => {
   vscode.postMessage({ type: "open-link", href });
 });
 
+/** A heading's own text, without what a pending suggestion would add to it. */
+function headingText(h: HTMLElement): string {
+  const own = h.cloneNode(true) as HTMLElement;
+  for (const ins of own.querySelectorAll(".mdc-suggest-ins")) ins.remove();
+  return own.textContent ?? "";
+}
+
 function scrollEditorToFragment(fragment: string): void {
   if (!fragment || !editor) return;
   let decoded = fragment;
@@ -2613,7 +2719,7 @@ function scrollEditorToFragment(fragment: string): void {
       return;
     }
     for (const h of Array.from(root.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6"))) {
-      if (slugifyHeading(h.textContent || "") === decoded) {
+      if (slugifyHeading(headingText(h)) === decoded) {
         smoothScrollIntoView(h, "start");
         return;
       }
@@ -2653,8 +2759,11 @@ window.addEventListener("message", (e: MessageEvent<IncomingMessage>) => {
     // Highlights before the sidebar: rendering it can reveal a thread in the
     // document (an agent's first new thread after a review request), and in
     // Reading mode that jump finds its anchor through these decorations.
+    const scroll = syncReview();
     forceHighlightRefresh();
-    forceSuggestionHighlightRefresh();
+    showCurrentSuggestion();
+    // A frame later: `applyExternalChange` puts the scroll position back first.
+    if (scroll) requestAnimationFrame(() => requestAnimationFrame(scrollToCurrentSuggestion));
     renderSidebar();
     currentDiff = msg.diff ?? null;
     forceDiffRefresh();

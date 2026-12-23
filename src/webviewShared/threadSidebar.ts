@@ -395,9 +395,9 @@ export function createThreadSidebar(host: ThreadSidebarHost): ThreadSidebarHandl
 
   // n/p walk the highlight through the filtered list (or step changes while the
   // host has change stripes up), r opens the highlighted thread's reply box, e
-  // resolves/reopens it, o opens it in a text editor. Deliberately no `a` for
-  // "accept" — a single-key accept with no visible target is a footgun. Never
-  // fires with a modifier held or while typing (a composer, a reply box, or the
+  // resolves/reopens it, o opens it in a text editor. Accepting a suggestion
+  // has no key here: the live editor owns that one, beside the change itself.
+  // Never fires with a modifier held or while typing (a composer, a reply box, or the
   // editor in edit mode, which is contenteditable).
   document.addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;

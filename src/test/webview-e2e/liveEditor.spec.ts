@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 
 test("Milkdown renders the prose with the markers stripped", async ({ page }) => {
   const editor = page.locator(".mdc-editor-root .milkdown");
-  await expect(editor.locator("h1")).toHaveText("Release notes");
+  await expect(editor.locator("h1")).toHaveText("Release noteshighlights"); // with its pending suggestion
   await expect(editor).toContainText("The parser handles nested lists correctly.");
   // Anchor markers are invisible in the source, and must not leak into the doc.
   await expect(editor).not.toContainText("mc:a:");
@@ -54,8 +54,7 @@ test("Reject on a suggestion posts reject-suggestion for that anchor", async ({ 
 test("the suggestion's anchored text is highlighted in the document, like a thread's is", async ({ page }) => {
   // reviewFixture() anchors its one suggestion at the "Release notes" heading.
   const mark = page.locator(".mdc-anchor-highlight--suggestion");
-  await expect(mark).toHaveCount(1);
-  await expect(mark).toHaveText("Release notes");
+  await expect(mark).toHaveText(["Release ", "notes"]);
   // A distinct class from a comment thread's highlight, not a variant of it —
   // the two decoration sets are independent plugins (suggestionHighlightPlugin.ts),
   // and both thread highlights are still there, unaffected.

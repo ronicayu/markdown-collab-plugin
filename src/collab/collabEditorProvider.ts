@@ -1127,7 +1127,8 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
           const refresh = proseRefreshMessage(shownProse, proseOf(document.getText()));
           if (refresh) {
             lastWebviewProse = refresh.text;
-            pushDocument(refresh);
+            // The person's own decision: nothing to announce.
+            pushDocument({ ...refresh, quiet: true });
           }
           pushComments();
         });

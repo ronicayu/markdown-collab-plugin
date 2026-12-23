@@ -50,6 +50,8 @@ type Placed = Record<string, { text: string; before: string }>;
 /** Each highlight's text and the text before it in its block, keyed by its id attribute. */
 async function highlightsIn(page: Page, sel: { mark: string; attr: string }): Promise<Placed> {
   return page.evaluate(({ mark, attr }) => {
+    // What suggestions would add isn't part of the document's text.
+    for (const ins of Array.from(document.querySelectorAll(".ProseMirror ins"))) ins.textContent = "";
     const out: Record<string, { text: string; before: string }> = {};
     const blockOf = (el: Element): Element =>
       el.closest("p,li,td,th,h1,h2,h3,h4,h5,h6,pre,blockquote,dd,dt") ?? el.parentElement!;

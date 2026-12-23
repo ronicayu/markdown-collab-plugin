@@ -6,6 +6,7 @@ import {
   isBulkRewrite,
   MAX_DIFF_TOKENS,
   suggestionGist,
+  tokenChanges,
   tokenize,
 } from "../webviewShared/wordDiff";
 
@@ -178,5 +179,34 @@ describe("suggestionGist", () => {
 
   it("says so plainly for identical text", () => {
     expect(suggestionGist("same", "same")).toBe("no change");
+  });
+});
+
+describe("tokenChanges", () => {
+  const changed = (a: string, b: string): Array<[string, string]> | null => {
+    const [ta, tb] = [tokenize(a), tokenize(b)];
+    return (
+      tokenChanges(ta, tb)?.map((c) => [ta.slice(c.aFrom, c.aTo).join(""), tb.slice(c.bFrom, c.bTo).join("")]) ?? null
+    );
+  };
+
+  it("reports a replaced word, an insertion and a deletion", () => {
+    expect(changed("one two three four", "one 2 three four")).toEqual([["two", "2"]]);
+    expect(changed("one two three", "one two and three")).toEqual([["", "and "]]);
+    expect(changed("one two three four", "one two four")).toEqual([["three ", ""]]);
+  });
+
+  it("joins changes separated only by a space into one phrase", () => {
+    expect(changed("we ship old slow code every single week", "we ship fresh quick code every single week")).toEqual([
+      ["old slow", "fresh quick"],
+    ]);
+  });
+
+  it("marks words, not whole clauses, in text written without spaces", () => {
+    expect(changed("评论面板默认打开，占掉三分之一宽度。", "评论面板默认隐藏，占掉三分之一宽度。")).toEqual([["打开", "隐藏"]]);
+  });
+
+  it("gives up on a rewrite", () => {
+    expect(changed("alpha beta gamma", "wholly different words here")).toBeNull();
   });
 });

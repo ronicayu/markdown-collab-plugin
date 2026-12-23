@@ -80,18 +80,81 @@
   transform: rotate(45deg);
 }
 
-/* --- Suggestion highlight (suggestionHighlightPlugin.ts) ----------------- */
+/* --- Suggestions as tracked changes (suggestionHighlightPlugin.ts) ------- */
 
-/* Distinct from a comment thread's `.mdc-anchor-highlight` (amber) — a
-   suggestion is a proposed edit, not a discussion, so it gets the same
-   accent family as the suggestion cards' diff view (a cooler, "insert"-ish
-   tone) rather than the "someone is asking about this" yellow. */
-.mdc-anchor-highlight--suggestion {
-  background: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 18%, transparent);
-  border-bottom: 1px dashed var(--vscode-charts-purple, #b180d7);
-  border-radius: 2px;
-  padding: 0 1px;
+.mdc-anchor-highlight--suggestion,
+.mdc-suggest-ins {
+  cursor: pointer;
 }
+.mdc-suggest-del,
+.mdc-suggest-ins {
+  border-radius: 3px;
+  padding: 0 1px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.mdc-suggest-del {
+  color: var(--mdc-diff-del-stripe);
+  background: var(--mdc-diff-del-bg);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.mdc-suggest-ins {
+  color: var(--mdc-diff-add-stripe);
+  background: var(--mdc-diff-add-bg);
+  text-decoration: none;
+  /* Not part of the document, so not part of a selection a comment is made on. */
+  user-select: none;
+}
+.mdc-suggest-ins--block {
+  display: block;
+  margin: 0 0 1em;
+  padding: 0.4em 0.7em;
+  /* ProseMirror's pre-wrap would show the line breaks between HTML blocks. */
+  white-space: normal;
+}
+.milkdown .ProseMirror .mdc-suggest-ins--block > :last-child { margin-bottom: 0; }
+.mdc-suggest-del.mdc-suggest--current { background: color-mix(in srgb, var(--mdc-diff-del-stripe) 24%, transparent); }
+.mdc-suggest-ins.mdc-suggest--current { background: var(--mdc-diff-add-bg-strong); }
+.mdc-suggest-del.mdc-suggest--current,
+.mdc-suggest-ins.mdc-suggest--current {
+  box-shadow: 0 2px 0 var(--vscode-focusBorder, #0078d4);
+}
+body.vscode-high-contrast .mdc-suggest-del,
+body.vscode-high-contrast-light .mdc-suggest-del,
+body.vscode-high-contrast .mdc-suggest-ins,
+body.vscode-high-contrast-light .mdc-suggest-ins {
+  outline: 1px solid var(--vscode-contrastBorder, currentColor);
+}
+
+.mdc-suggest-pop {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-editorHoverWidget-border, rgba(127, 127, 127, 0.35));
+  border-radius: 6px;
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background, #1e1e1e));
+  color: var(--vscode-editorHoverWidget-foreground, inherit);
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
+  font-size: 13px;
+  line-height: 1.45;
+}
+.mdc-suggest-pop[hidden] { display: none; }
+.mdc-suggest-pop--margin { box-shadow: none; }
+.mdc-suggest-pop__author { font-weight: 600; }
+.mdc-suggest-pop__note { max-height: 9em; overflow: auto; }
+.mdc-suggest-pop__note > :first-child { margin-top: 0; }
+.mdc-suggest-pop__note > :last-child { margin-bottom: 0; }
+.mdc-suggest-pop__actions { display: flex; gap: 6px; margin-top: 8px; }
+.mdc-suggest-pop kbd {
+  margin-left: 6px;
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.7;
+}
+/* The keys type letters while the caret is in the text. */
+.mdc-editor-scroll:has(.ProseMirror-focused[contenteditable="true"]) .mdc-suggest-pop kbd { display: none; }
 
 /* --- Uncommitted-diff overlay (diffStripesPlugin.ts, changeNav.ts) ------- */
 /* Green-added / red-removed, from the gitDecoration theme tokens, so the
