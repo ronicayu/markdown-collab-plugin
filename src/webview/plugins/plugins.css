@@ -152,7 +152,16 @@ body.vscode-high-contrast-light .mdc-suggest-ins {
   margin-left: 6px;
   font: inherit;
   font-size: 11px;
-  opacity: 0.7;
+  opacity: 0.8;
+}
+/* VS Code gives every `kbd` in a webview a key cap of its own colors. */
+.mdc-suggest-pop kbd,
+.mdc-slash__item kbd {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
 }
 /* The keys type letters while the caret is in the text. */
 .mdc-editor-scroll:has(.ProseMirror-focused[contenteditable="true"]) .mdc-suggest-pop kbd { display: none; }
@@ -241,10 +250,9 @@ body.vscode-high-contrast-light .mdc-suggest-ins {
 .milkdown :is(p, h1, h2, h3, h4, h5, h6).mdc-diff-changed > .mdc-line-number {
   left: calc(14px - var(--mdc-line-gutter));
 }
-.milkdown tr.mdc-diff-changed td:first-child,
-.milkdown tr.mdc-diff-changed th:first-child {
-  position: relative;
-}
+/* A row's `::before` would become a cell and push the others one column over. */
+.milkdown tr.mdc-diff-changed::before { content: none; }
+.milkdown tr.mdc-diff-changed > :first-child { box-shadow: inset 5px 0 0 var(--mdc-diff-add-stripe); }
 .milkdown .mdc-diff-changed::before {
   content: "";
   position: absolute;
@@ -255,7 +263,6 @@ body.vscode-high-contrast-light .mdc-suggest-ins {
   background: var(--mdc-diff-add-stripe);
   border-radius: 2px 0 0 2px;
 }
-.milkdown tr.mdc-diff-changed::before { border-radius: 0; }
 .milkdown .mdc-diff-changed:hover { background: var(--mdc-diff-add-bg-strong); }
 
 /* The "before" side: deleted HEAD text shown where it used to sit, struck

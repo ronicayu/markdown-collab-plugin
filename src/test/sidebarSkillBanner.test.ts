@@ -15,10 +15,10 @@ vi.mock("../transports/headlessHost", () => ({ claudeBinaryFound: () => claudeFo
 vi.mock("../inlineComments/sendToClaude", () => ({ buildInlinePayload: () => null }));
 vi.mock("../sendToClaude", () => ({ mcpToolsDirective: () => "" }));
 
-async function posted(): Promise<unknown[]> {
+async function posted(runsClaude = false): Promise<unknown[]> {
   const { postSkillStatus } = await import("../collab/sidebarHost");
   const out: unknown[] = [];
-  await postSkillStatus((m) => out.push(m));
+  await postSkillStatus({ post: (m) => out.push(m), runsClaudeItself: () => runsClaude });
   return out;
 }
 
@@ -42,6 +42,10 @@ describe("postSkillStatus", () => {
     expect(await posted()).toEqual([{ type: "skill-status", status: "current" }]);
   });
 
+  it("hides the banner when sends go to a run the extension starts, which needs no skill", async () => {
+    expect(await posted(true)).toEqual([{ type: "skill-status", status: "current" }]);
+  });
+
   it("hides the banner when the binary lookup itself fails", async () => {
     claudeFound = Promise.reject(new Error("spawn blew up"));
     expect(await posted()).toEqual([{ type: "skill-status", status: "current" }]);
@@ -54,7 +58,7 @@ describe("postSkillStatus", () => {
     });
     const { postSkillStatus } = await import("../collab/sidebarHost");
     const out: unknown[] = [];
-    const pending = postSkillStatus((m) => out.push(m));
+    const pending = postSkillStatus({ post: (m) => out.push(m), runsClaudeItself: () => false });
     await Promise.resolve();
     expect(out).toEqual([]);
     release(true);

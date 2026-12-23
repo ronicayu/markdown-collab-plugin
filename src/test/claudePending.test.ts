@@ -540,3 +540,20 @@ describe("ClaudePendingTracker — agent attribution", () => {
     expect(tracker.status(DOC, threads).agent).toBeUndefined();
   });
 });
+
+describe("a wait that ends because its thread was answered", () => {
+  it("is announced, after the caller has its answer: nobody else would tell the status bar", async () => {
+    const changed = vi.fn();
+    const tracker = new ClaudePendingTracker(changed);
+    tracker.mark("doc", [thread("a1", ["ronica"])], ["a1"]);
+    tracker.noteActivity("doc", { agent: "claude" });
+    changed.mockClear();
+    const answered = [{ ...thread("a1", ["ronica", "claude"]), comments: [{ author: "ronica" }, { author: "claude", agent: true }] }];
+    expect(tracker.status("doc", answered).threadIds).toEqual([]);
+    expect(changed).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(tracker.peek("doc").threadIds).toEqual([]);
+    tracker.dispose();
+  });
+});

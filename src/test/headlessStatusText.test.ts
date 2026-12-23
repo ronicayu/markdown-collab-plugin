@@ -94,9 +94,9 @@ describe("headlessStatusBar", () => {
 });
 
 describe("done toast and report", () => {
-  it("the toast is Claude's first line, capped at 160 characters", () => {
-    expect(headlessDoneToast(FILE, "\n\n**guide.md** — opened 2 threads.\nDetails…")).toBe(
-      "**guide.md** — opened 2 threads.",
+  it("the toast is Claude's first line without its Markdown, capped at 160 characters", () => {
+    expect(headlessDoneToast(FILE, "\n\n## **`my_guide.md`** — opened [2 threads](#a).\nDetails…")).toBe(
+      "my_guide.md — opened 2 threads.",
     );
     const long = "x".repeat(400);
     expect(headlessDoneToast(FILE, long)).toHaveLength(160);

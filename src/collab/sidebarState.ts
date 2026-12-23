@@ -58,8 +58,8 @@ export function mostRecentAgentName(parsed: ParsedDocument): string | undefined 
  * means something to someone running Claude Code; a Cursor- or Codex-only
  * machine would be nagged about a skill it has no use for. Without Claude Code
  * on the machine the status is "current" (the banner stays hidden), whatever
- * the skill files say.
+ * the skill files say. The same goes when the extension runs Claude itself.
  */
-export function skillBannerStatus(status: SkillStatus, claudeCodeDetected: boolean): SkillStatus {
-  return claudeCodeDetected ? status : "current";
+export function skillBannerStatus(status: SkillStatus, skillUsed: boolean): SkillStatus {
+  return skillUsed ? status : "current";
 }

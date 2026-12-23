@@ -206,6 +206,11 @@ describe("tokenChanges", () => {
     expect(changed("评论面板默认打开，占掉三分之一宽度。", "评论面板默认隐藏，占掉三分之一宽度。")).toEqual([["打开", "隐藏"]]);
   });
 
+  it("shows words only added, or only removed, however many", () => {
+    expect(changed("until", "until two weeks after")).toEqual([["", " two weeks after"]]);
+    expect(changed("until two weeks after", "until")).toEqual([[" two weeks after", ""]]);
+  });
+
   it("gives up on a rewrite", () => {
     expect(changed("alpha beta gamma", "wholly different words here")).toBeNull();
   });

@@ -66,6 +66,7 @@ export function createCommentRail(host: CommentRailHost): CommentRailHandle {
 
   let state: CommentRailState | null = null;
   let openId: string | null = null;
+  let openStatus: SidebarThread["status"] | undefined;
   const drafts = new Map<string, string>();
   const cards = new Map<string, HTMLElement>();
 
@@ -192,12 +193,17 @@ export function createCommentRail(host: CommentRailHost): CommentRailHandle {
     },
     open(threadId): void {
       openId = threadId;
+      openStatus = state?.threads.find((t) => t.id === threadId)?.status;
       build();
     },
     focusReply(): void {
       if (openId) cards.get(openId)?.querySelector("textarea")?.focus();
     },
     render(next): void {
+      // Resolving the thread being read is the end of reading it.
+      const status = next?.threads.find((t) => t.id === openId)?.status;
+      if (openStatus === "open" && status === "resolved") openId = null;
+      openStatus = status;
       state = next;
       if (openId && !next?.threads.some((t) => t.id === openId && t.anchor)) openId = null;
       build();

@@ -207,3 +207,15 @@ test.describe("change navigation", () => {
     expect(box!.y).toBeLessThan(100);
   });
 });
+
+test("a changed table row keeps its cells under their columns", async ({ page }) => {
+  await bootLiveEditor(page, {
+    ...liveInit("| A | B |\n| --- | --- |\n| one | two |\n| three | four |\n"),
+    readOnly: true,
+    diff: { addedRanges: [{ start: 4, end: 4 }], removed: [], isNew: false },
+  });
+  const row = page.locator(".ProseMirror tr.mdc-diff-changed");
+  await expect(row).toHaveCount(1);
+  const lefts = (rows: string) => page.locator(rows).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+  expect(await lefts(".ProseMirror tr.mdc-diff-changed > *")).toEqual(await lefts(".ProseMirror tr:first-child > *"));
+});

@@ -8,6 +8,7 @@
 import * as os from "os";
 import * as vscode from "vscode";
 import { parse as parseInline } from "./inlineComments/format";
+import { REMEMBERED_SEND_MODE_KEY } from "./sendToClaude";
 import { claudePending } from "./claudePendingService";
 import { currentMcpServer } from "./mcpServer";
 import { checkClaudeSkill, installedClaudePlugin } from "./skill";
@@ -19,7 +20,6 @@ import { currentCopilotProvider, hasCursorInAppApi, isAgentConnected } from "./m
 import { agentFolder } from "./workspaceFolder";
 import { codexTablePresent } from "./mcpServer/clients/codex";
 
-const REMEMBERED_SEND_MODE_KEY = "markdownCollab.rememberedSendMode";
 
 /** Run `probe`, and fall back rather than let the diagnostics command fail. */
 async function safe<T>(probe: () => Promise<T> | T, fallback: T): Promise<T> {

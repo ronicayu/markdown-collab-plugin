@@ -799,3 +799,11 @@ test("in edit mode, an edit still in the debounce is posted before any sidebar m
     .poll(async () => (await posted(page)).filter((m) => m.type !== "editor-focus").map((m) => m.type))
     .toEqual(["edit-blocks", "toggle-resolve"]);
 });
+
+test("Edit puts the caret in the comment, at its end", async ({ page }) => {
+  const { source } = addThread("A line to talk about.\n", 2, 6, { author: "ronica", body: "Which one", ts: "2026-07-01T10:00:00.000Z" });
+  await bootLiveEditor(page, { ...liveInit(source), readOnly: true });
+  await page.locator(".thread-card").getByRole("button", { name: "Edit", exact: true }).click();
+  await page.keyboard.type("?");
+  await expect(page.locator(".thread-card textarea").first()).toHaveValue("Which one?");
+});

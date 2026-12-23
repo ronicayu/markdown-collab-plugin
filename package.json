@@ -98,7 +98,7 @@
       },
       {
         "command": "markdownCollab.repairInlineComments",
-        "title": "Markdown Collab: Repair Comment Anchors",
+        "title": "Repair Comment Anchors",
         "category": "Markdown Collab"
       },
       {
@@ -141,33 +141,33 @@
       },
       {
         "command": "markdownCollab.askClaudeToReview",
-        "title": "Markdown Collab: Ask Agent to Review This Doc",
+        "title": "Ask Agent to Review This Doc",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.askClaudeToReviewFolder",
-        "title": "Markdown Collab: Ask Agent to Review These Docs",
+        "title": "Ask Agent to Review These Docs",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.askClaudeToReviewChanges",
-        "title": "Markdown Collab: Ask Agent to Review What Changed",
+        "title": "Ask Agent to Review What Changed",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.nextUnreadFromClaude",
-        "title": "Markdown Collab: Next Unread from Agent",
+        "title": "Next Unread from Agent",
         "category": "Markdown Collab",
         "icon": "$(arrow-right)"
       },
       {
         "command": "markdownCollab.startPrReview",
-        "title": "Markdown Collab: Open PR Review",
+        "title": "Open PR Review",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.reviewUncommittedChanges",
-        "title": "Markdown Collab: Open Uncommitted Changes",
+        "title": "Open Uncommitted Changes",
         "category": "Markdown Collab"
       },
       {
@@ -226,42 +226,42 @@
       },
       {
         "command": "markdownCollab.registerMcpServer",
-        "title": "Markdown Collab: Register Review Tools with Claude Code (.mcp.json)",
+        "title": "Register Review Tools with Claude Code (.mcp.json)",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.connectAgent",
-        "title": "Markdown Collab: Connect an Agent…",
+        "title": "Connect an Agent…",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.disconnectAgent",
-        "title": "Markdown Collab: Disconnect an Agent…",
+        "title": "Disconnect an Agent…",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.editReviewConventions",
-        "title": "Markdown Collab: Edit Review Conventions",
+        "title": "Edit Review Conventions",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.openTutorial",
-        "title": "Markdown Collab: Open Tutorial Playground",
+        "title": "Open Tutorial Playground",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.reviewSummary",
-        "title": "Markdown Collab: Review Session Summary",
+        "title": "Review Session Summary",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.showOutput",
-        "title": "Markdown Collab: Show Logs",
+        "title": "Show Logs",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.reportDiagnostics",
-        "title": "Markdown Collab: Report a Problem (collect diagnostics)",
+        "title": "Report a Problem (collect diagnostics)",
         "category": "Markdown Collab"
       },
       {
@@ -278,17 +278,17 @@
       },
       {
         "command": "markdownCollab.commentOnSelection",
-        "title": "Markdown Collab: Comment on Selection",
+        "title": "Comment on Selection",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.removeResolvedComments",
-        "title": "Markdown Collab: Remove All Resolved Comments",
+        "title": "Remove All Resolved Comments",
         "category": "Markdown Collab"
       },
       {
         "command": "markdownCollab.finalizeDocument",
-        "title": "Markdown Collab: Remove All Review Data",
+        "title": "Remove All Review Data",
         "category": "Markdown Collab"
       },
       {
@@ -846,6 +846,7 @@
     "prosemirror-markdown": "^1.13.4",
     "prosemirror-model": "^1.25.4",
     "prosemirror-state": "^1.4.4",
+    "prosemirror-transform": "^1.12.0",
     "prosemirror-view": "^1.41.8",
     "typescript": "^5.4.0",
     "vitest": "^1.6.0"

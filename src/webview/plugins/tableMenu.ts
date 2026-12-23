@@ -78,6 +78,12 @@ export function makeTableMenuPlugin(ctx: Ctx): Plugin {
   const setOpen = (open: boolean): void => {
     menu.hidden = !open;
     handle.setAttribute("aria-expanded", String(open));
+    const pane = open ? el.closest(".mdc-editor-scroll")?.getBoundingClientRect() : null;
+    if (!pane) return;
+    // Up as far as it takes to end inside the pane, but never above its top.
+    menu.style.top = "0px";
+    const { top, bottom } = menu.getBoundingClientRect();
+    menu.style.top = `${Math.max(pane.top + 4 - top, Math.min(0, pane.bottom - 8 - bottom))}px`;
   };
   setOpen(false);
 

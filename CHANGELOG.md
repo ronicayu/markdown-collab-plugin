@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+### Fixed: typing in Editing while something else changes the file
+
+- When an agent, git or another window changed the file while you were typing,
+  the last keystrokes could disappear and the caret jumped to the changed
+  paragraph. Your typing is now merged into the new text and the caret stays.
+- A file changed on disk while it had unsaved edits could no longer be saved:
+  VS Code asked you to compare or overwrite. The two are now merged on save.
+  You are asked only when both changed the same words.
+- Making a change, undoing it and making the same change again wasn't saved.
+
+### Fixed: comments and suggestions
+
+- Two comments on the same text show two cards; clicking the text steps through them.
+- Resolving a comment closes its card, and Edit in the panel puts the caret in the box.
+- A suggestion that only adds or only removes words marks just those words.
+- In the uncommitted view, changed table rows no longer shift one column to the right.
+- The "skill isn't installed" notice is gone when the extension runs Claude for you.
+
+### Fixed: the view
+
+- Switching between Reading and Editing keeps your place in a long document,
+  and the selection toolbar no longer stays behind.
+- Jumping to a comment no longer moves the whole view by a few pixels.
+- The table menu stays inside the pane, and empty columns are wide enough to click.
+- The key letters on Accept and in the `/` menu are readable, and buttons have
+  a border in high-contrast themes.
+- "Claude is working on…" goes away when the run ends, and its message no
+  longer shows raw Markdown.
+- Command names no longer start with "Markdown Collab" twice, and the tutorial
+  describes the hidden comments panel.
+
 ## 0.35.60 — 2026-12-23 (pre-release)
 
 ### Added: suggestions show in the document as tracked changes

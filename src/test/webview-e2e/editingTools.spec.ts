@@ -225,3 +225,23 @@ test("fenced code is colored in Editing, and follows typing", async ({ page }) =
   await expect(page.locator("pre .hljs-number")).toHaveText("5");
   expect(await fileText(page, DOC)).toContain('const x = "hi"; // note\nreturn 5\n```');
 });
+
+test("the toolbar goes with the selection when the mode changes", async ({ page }) => {
+  await bootLiveEditor(page, { ...liveInit(DOC), epoch: 1 });
+  await select(page, "nested lists");
+  await pushToWebview(page, { type: "init", ...liveInit(DOC), readOnly: true, epoch: 2 });
+  await expect(page.locator('.ProseMirror[contenteditable="false"]')).toBeVisible();
+  await expect(bar(page)).toBeHidden();
+});
+
+test("the table menu fits in the pane, and an empty column is wide enough to use", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 420 });
+  await bootLiveEditor(page, liveInit(DOC.replace("| A | B |", "| A |  |").replace("two", " ").replace("four", " ")));
+  await caretAfter(page, "one");
+  expect((await page.locator(".ProseMirror td").nth(1).boundingBox())!.width).toBeGreaterThan(60);
+  await page.locator(".mdc-table-menu__handle").click();
+  const menu = (await page.locator(".mdc-table-menu .mdc-menu").boundingBox())!;
+  const pane = (await page.locator(".mdc-editor-scroll").boundingBox())!;
+  expect(menu.y).toBeGreaterThanOrEqual(pane.y);
+  expect(menu.y + menu.height).toBeLessThanOrEqual(pane.y + pane.height);
+});

@@ -1,6 +1,8 @@
 import * as crypto from "crypto";
 import * as path from "path";
 import * as vscode from "vscode";
+import { minimalEdit } from "../inlineComments/minimalEdit";
+import { forgetShared, mergeOutsideWrite, noteShared } from "./outsideWrites";
 import { exclusive as documentExclusive } from "./documentWriteQueue";
 import {
   addThreadAtEditorRange,
@@ -40,7 +42,7 @@ import { currentAuthorName } from "../authorName";
 import { workflowOpener } from "../skillDelivery";
 import { imageResourceRootPaths } from "../webviewShared/resourceRoots";
 import type { Logger } from "../logging";
-import { mcpToolsDirective } from "../sendToClaude";
+import { mcpToolsDirective, REMEMBERED_SEND_MODE_KEY } from "../sendToClaude";
 import {
   handleSidebarMessage,
   isSidebarMessage,
@@ -137,6 +139,8 @@ interface CommentsChangedPayload extends SidebarFields {
   pendingLabel: string;
   /** Same contract as `InitPayload.diff`. */
   diff: DiffState | null;
+  /** The last `edit-blocks` written or refused; the editor forgets what it kept of those before it. */
+  settled: number;
 }
 
 interface EditMessage {
@@ -372,6 +376,15 @@ function setLiveEditorTypingContext(panel: vscode.WebviewPanel, typing: boolean)
  */
 const KEY_HANDLED_COMMAND = "markdownCollab.liveEditor.keyHandledInEditor";
 
+/** The narrowest edit that makes the document read `next`. */
+function replacing(document: vscode.TextDocument, next: string): vscode.TextEdit {
+  const edit = minimalEdit(document.getText(), next) ?? { start: 0, end: 0, replacement: "" };
+  return vscode.TextEdit.replace(
+    new vscode.Range(document.positionAt(edit.start), document.positionAt(edit.end)),
+    edit.replacement,
+  );
+}
+
 export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
   static readonly viewType = VIEW_TYPE;
 
@@ -423,6 +436,7 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
     private readonly extensionUri: vscode.Uri,
     private readonly log: Logger,
     private readonly onDocumentOpened: (fsPath: string, text: string) => void,
+    private readonly workspaceState?: vscode.Memento,
   ) {}
 
   static register(
@@ -430,13 +444,27 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
     log: Logger,
     onDocumentOpened: (fsPath: string, text: string) => void,
   ): vscode.Disposable {
-    const provider = new CollabEditorProvider(context.extensionUri, log, onDocumentOpened);
+    const provider = new CollabEditorProvider(context.extensionUri, log, onDocumentOpened, context.workspaceState);
     return vscode.Disposable.from(
       vscode.window.registerCustomEditorProvider(VIEW_TYPE, provider, {
         webviewOptions: { retainContextWhenHidden: true, enableFindWidget: true },
         supportsMultipleEditorsPerDocument: true,
       }),
       vscode.commands.registerCommand(KEY_HANDLED_COMMAND, () => {}),
+      // Every way of saving a file open here: this editor's own, Cmd+S, VS Code's auto save.
+      vscode.workspace.onWillSaveTextDocument((e) => {
+        const { document } = e;
+        if (!openPanels.has(document.uri.toString())) return;
+        e.waitUntil(
+          mergeOutsideWrite(document).then((merged) => (merged === null ? [] : [replacing(document, merged)])),
+        );
+      }),
+      vscode.workspace.onDidSaveTextDocument((document) => {
+        if (openPanels.has(document.uri.toString())) void noteShared(document);
+      }),
+      vscode.workspace.onDidChangeTextDocument(({ document }) => {
+        if (!document.isDirty && openPanels.has(document.uri.toString())) void noteShared(document);
+      }),
     );
   }
 
@@ -446,6 +474,7 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
     _token: vscode.CancellationToken,
   ): Promise<void> {
     this.onDocumentOpened(document.uri.fsPath, document.getText());
+    void noteShared(document);
 
     // Grant every workspace folder plus the document's directory and its
     // parent, so `![](../diagrams/x.png)` loads whether or not the file is in
@@ -534,10 +563,16 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
     // up; one that re-sends the same text (a mode switch) doesn't, so an edit
     // typed as the switch went out is written rather than lost.
     let validFrom = 0;
+    // The oldest epoch the editor still holds the typing of. It carries unsent
+    // typing over a push, but not over a rebuild on other text.
+    let heldFrom = 0;
+    // The last of the editor's messages that was written or refused. What it
+    // typed after that one isn't in any text sent to it, and is still its to send.
+    let settled = 0;
     const pushDocument = <T extends { type: "externalChange"; text: string }>(msg: T): void => {
       editEpoch++;
       validFrom = editEpoch;
-      void panel.webview.postMessage({ ...msg, epoch: editEpoch });
+      void panel.webview.postMessage({ ...msg, epoch: editEpoch, settled });
     };
 
     /**
@@ -566,6 +601,25 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
       }
     };
 
+    /** What an agent wrote to the file since the document last met it, shown as any outside edit is. */
+    const bringInOutsideWrite = async (): Promise<void> => {
+      const merged = await mergeOutsideWrite(document);
+      if (merged === null) return;
+      const { range, newText } = replacing(document, merged);
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(document.uri, range, newText);
+      const guarded = pendingApply;
+      pendingApply = true;
+      try {
+        await vscode.workspace.applyEdit(edit);
+      } finally {
+        pendingApply = guarded;
+      }
+      catchUp();
+      pushComments();
+      pushLineMap();
+    };
+
     // A failed save is said once per run of them — autosave retries after
     // every pause in typing — and logged every time.
     let saveFailureShown = false;
@@ -578,6 +632,7 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
       let error: unknown;
       let saved = false;
       try {
+        await bringInOutsideWrite();
         saved = await document.save();
       } catch (e) {
         error = e;
@@ -766,7 +821,13 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
     const applyBlockEditMessage = async (msg: BlockEditsMessage): Promise<void> => {
       // Made against text the editor has since been sent something else in
       // place of: splicing it would put it in the wrong place. The editor
-      // already shows the file, but the keystrokes are gone from it — say so.
+      // merges what it typed into the text it is sent, and sends it again.
+      if (msg.epoch >= heldFrom && msg.epoch < validFrom) {
+        this.log.info(`CollabEditor: an edit crossed an outside change in ${document.uri.fsPath}; the editor sends it again`);
+        return;
+      }
+      settled = msg.seq ?? settled;
+      // The editor was rebuilt on other text, and the keystrokes are gone from it — say so.
       if (msg.epoch < validFrom || msg.epoch > editEpoch) {
         this.log.warn("live edit made on text the editor no longer shows", { file: document.uri.fsPath, epoch: msg.epoch });
         rerender(STALE_EDIT);
@@ -885,6 +946,7 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
     const pushComments = (): void => {
       const source = document.getText();
       const waiting = claudePending.status(document.uri.toString(), parseInline(source).threads);
+      const settledNow = settled;
       void (async () => {
         const msg: CommentsChangedPayload = {
           type: "sidecar-changed",
@@ -893,6 +955,7 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
           pendingThreadIds: waiting.threadIds,
           pendingLabel: pendingLabel(waiting),
           diff: await computeDiff(source),
+          settled: settledNow,
           ...sidebarFields(source),
         };
         void panel.webview.postMessage(msg);
@@ -923,6 +986,10 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
       exclusive,
       refresh: () => pushComments(),
       post: (m) => void panel.webview.postMessage(m),
+      runsClaudeItself: () => {
+        const mode = vscode.workspace.getConfiguration("markdownCollab").get<string>("sendMode", "ask");
+        return (mode === "ask" ? this.workspaceState?.get<string>(REMEMBERED_SEND_MODE_KEY) : mode) === "headless";
+      },
     };
 
     // The pending set changes when a payload goes out and when one expires
@@ -954,7 +1021,7 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
       const waiting = claudePending.status(document.uri.toString(), parseInline(source).threads);
       // A new document in the editor: edits made against other text are stale.
       const epoch = ++editEpoch;
-      if (!sameText) validFrom = epoch;
+      if (!sameText) validFrom = heldFrom = epoch;
       initPosted = (async () => {
         const payload: InitPayload = {
           type: "init",
@@ -996,7 +1063,7 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
       }
       // The skill banner is read off the disk; it follows `init` rather than
       // holding it up.
-      if (msg.type === "ready") void postSkillStatus(sidebarHost.post);
+      if (msg.type === "ready") void postSkillStatus(sidebarHost);
       if (msg.type === "ready") {
         sendInit();
         if (revealAfterFirstInit) revealThread(revealAfterFirstInit);
@@ -1211,7 +1278,10 @@ export class CollabEditorProvider implements vscode.CustomTextEditorProvider {
       // set the (global) context key true.
       setLiveEditorTypingContext(panel, false);
       panelsForDoc.delete(livePanel);
-      if (panelsForDoc.size === 0) openPanels.delete(document.uri.toString());
+      if (panelsForDoc.size === 0) {
+        openPanels.delete(document.uri.toString());
+        forgetShared(document.uri);
+      }
       configSub.dispose();
       if (autosaveTimer) clearTimeout(autosaveTimer);
       messageSub.dispose();
