@@ -139,21 +139,23 @@ button { font: inherit; cursor: pointer; }
 }
 /* Changed blocks are pulled 14px left (negative margin) — pull the
    number's gap in by the same amount so the gutter column stays aligned. */
-#preview .pr-changed[data-src-line]::after { margin-right: 2px; }
+#preview .pr-changed:not(table, table *)[data-src-line]::after { margin-right: 2px; }
 
 /* Diff stripe + background tint — painted on any rendered block whose
    source-byte range overlaps an added-line range. Bold left bar plus a
    faint tint so changes are obvious even on dense themes; the stripe
    alone was too easy to miss. */
 #preview .pr-changed {
+  background: var(--diff-add-bg);
+  transition: background-color 80ms ease-out;
+}
+#preview .pr-changed:not(table, table *) {
   position: relative;
   padding: 4px 8px 4px 14px;
   margin: 2px -8px 2px -14px;
-  background: var(--diff-add-bg);
   border-radius: 3px;
-  transition: background-color 80ms ease-out;
 }
-#preview .pr-changed::before {
+#preview .pr-changed:not(table, table *)::before {
   content: "";
   position: absolute;
   left: 0;
@@ -167,17 +169,24 @@ button { font: inherit; cursor: pointer; }
 
 /* Inline elements (links, code spans) inside changed prose: don't double
    up the stripe — only outer blocks get the full treatment. */
-#preview .pr-changed .pr-changed {
+#preview .pr-changed .pr-changed:not(table, table *) {
   padding: 0;
   margin: 0;
   background: transparent;
 }
-#preview .pr-changed .pr-changed::before { content: none; }
+#preview .pr-changed .pr-changed:not(table, table *)::before { content: none; }
+
+/* Paint table highlights without changing the table grid or inserting a
+   pseudo-element into a row (which can become an anonymous cell). */
+#preview table.pr-changed,
+#preview tr.pr-changed > :first-child {
+  box-shadow: inset 5px 0 var(--diff-add-stripe);
+}
 
 /* Block-level non-text: images, hr — give them a hard left border + tint
    since they don't have inline padding to grow into. */
-#preview img.pr-changed,
-#preview hr.pr-changed {
+#preview img.pr-changed:not(table *),
+#preview hr.pr-changed:not(table *) {
   border-left: 5px solid var(--diff-add-stripe);
   background: var(--diff-add-bg);
 }

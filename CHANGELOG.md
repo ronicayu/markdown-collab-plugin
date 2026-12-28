@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.35.64 — 2026-12-28 (pre-release)
 
 ### Fixed
+
+- Diff highlights in PR review no longer shift Markdown table columns or rows.
 
 - Opening a repository no longer leaves an untracked `.markdown-collab/` in git.
   The folder shows up only once you create review conventions to commit. A
